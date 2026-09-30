@@ -1,0 +1,212 @@
+import Foundation
+import GRDB
+import Testing
+@testable import ClipKeeperCore
+
+@Suite("ClipStore")
+struct ClipStoreTests {
+    let dir: URL
+    let images: ImageStore
+    let store: ClipStore
+
+    init() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("clipkeeper-tests-\(UUID().uuidString)")
+        images = ImageStore(directory: dir.appendingPathComponent("Images"))
+        store = ClipStore(db: try AppDatabase.makeInMemory(), images: images)
+    }
+
+    private func textClip(_ text: String, kind: ClipKind = .text) -> CapturedClip {
+        CapturedClip(kind: kind, plainText: text, contentHash: "hash-\(kind.rawValue)-\(text)")
+    }
+
+    private func imageClip(_ byte: UInt8) -> CapturedClip {
+        CapturedClip(kind: .image, plainText: "", png: Data([byte, 1, 2]), imageSize: CGSize(width: 3, height: 4),
+                     contentHash: "img-\(byte)")
+    }
+
+    private func date(_ offset: TimeInterval) -> Date {
+        Date(timeIntervalSince1970: 1_000_000 + offset)
+    }
+
+    @Test func insertAndListNewestFirst() throws {
+        try store.insert(textClip("một"), now: date(0))
+        try store.insert(textClip("hai"), now: date(1))
+        let items = try store.search("", filter: .all)
+        #expect(items.map(\.plainText) == ["hai", "một"])
+        #expect(items[0].kind == .text)
+        #expect(items[0].useCount == 0)
+    }
+
+    @Test func dedupeKeepsPin() throws {
+        let first = try store.insert(textClip("địa chỉ"), now: date(0))
+        try store.insert(textClip("khác"), now: date(1))
+        try store.setPinned(id: first.id!, true)
+        let again = try store.insert(textClip("địa chỉ"), now: date(2))
+        #expect(again.id == first.id)
+        #expect(again.isPinned)
+        let items = try store.search("", filter: .all)
+        #expect(items.count == 2)
+        #expect(items.first?.plainText == "địa chỉ")
+    }
+
+    @Test func prunePreservesPinnedAndDeletesImages() throws {
+        store.historyLimit = 3
+        let pinned = try store.insert(imageClip(0), now: date(0))
+        try store.setPinned(id: pinned.id!, true)
+        let old = try store.insert(imageClip(1), now: date(1))
+        let oldPath = try #require(old.imagePath)
+        #expect(FileManager.default.fileExists(atPath: images.url(for: oldPath).path))
+        for i in 2...4 {
+            try store.insert(imageClip(UInt8(i)), now: date(Double(i)))
+        }
+        let all = try store.search("", filter: .all)
+        #expect(all.count == 4) // 3 chưa ghim + 1 ghim
+        #expect(all.contains { $0.id == pinned.id })
+        #expect(!all.contains { $0.id == old.id })
+        #expect(!FileManager.default.fileExists(atPath: images.url(for: oldPath).path))
+        #expect(FileManager.default.fileExists(atPath: images.url(for: pinned.imagePath!).path))
+    }
+
+    @Test func searchFoldsVietnamese() throws {
+        try store.insert(textClip("ĐỊA CHỈ nhà riêng"), now: date(0))
+        try store.insert(textClip("số điện thoại"), now: date(1))
+        #expect(try store.search("dia chi", filter: .all).map(\.plainText) == ["ĐỊA CHỈ nhà riêng"])
+        #expect(try store.search("Địa", filter: .all).count == 1)
+        #expect(try store.search("dien", filter: .all).map(\.plainText) == ["số điện thoại"])
+    }
+
+    @Test func searchMatchesPrefix() throws {
+        try store.insert(textClip("hello@topid.vn"), now: date(0))
+        #expect(try store.search("topi", filter: .all).count == 1)
+    }
+
+    @Test func searchFallsBackToSubstring() throws {
+        try store.insert(textClip("hello@topid.vn"), now: date(0))
+        #expect(try store.search("pid", filter: .all).count == 1)
+    }
+
+    @Test(arguments: ["\"", "*", "-", "(", "a\"b", "NOT", "@", "c++", "\"unterminated"])
+    func searchWithSpecialCharacters(_ query: String) throws {
+        try store.insert(textClip("c++ a\"b (x) @me - NOT *"), now: date(0))
+        _ = try store.search(query, filter: .all)
+    }
+
+    @Test func searchSpecialCharactersStillFindsLiteral() throws {
+        try store.insert(textClip("mail @me now"), now: date(0))
+        try store.insert(textClip("không có"), now: date(1))
+        #expect(try store.search("@", filter: .all).map(\.plainText) == ["mail @me now"])
+    }
+
+    @Test func searchRequiresAllTokens() throws {
+        try store.insert(textClip("git commit"), now: date(0))
+        try store.insert(textClip("git push"), now: date(1))
+        #expect(try store.search("git com", filter: .all).map(\.plainText) == ["git commit"])
+    }
+
+    @Test func filtersByKind() throws {
+        try store.insert(textClip("plain"), now: date(0))
+        try store.insert(textClip("rich", kind: .richText), now: date(1))
+        try store.insert(textClip("https://topid.vn", kind: .url), now: date(2))
+        try store.insert(imageClip(9), now: date(3))
+        #expect(try store.search("", filter: .text).map(\.plainText) == ["rich", "plain"])
+        #expect(try store.search("", filter: .link).map(\.plainText) == ["https://topid.vn"])
+        #expect(try store.search("", filter: .image).count == 1)
+        #expect(try store.search("", filter: .file).isEmpty)
+    }
+
+    @Test func pinnedFilterSortsByFolderThenTitle() throws {
+        let a = try store.insert(textClip("a"), now: date(0))
+        let b = try store.insert(textClip("b"), now: date(1))
+        let c = try store.insert(textClip("c"), now: date(2))
+        try store.insert(textClip("d"), now: date(3))
+        try store.updatePin(id: a.id!, title: "Zeta", folder: "Công việc")
+        try store.updatePin(id: b.id!, title: "Alpha", folder: "Công việc")
+        try store.updatePin(id: c.id!, title: "Mid", folder: nil)
+        let pinned = try store.search("", filter: .pinned)
+        #expect(pinned.map(\.plainText) == ["b", "a", "c"])
+        #expect(try store.folders() == ["Công việc"])
+    }
+
+    @Test func updatePinMakesTitleSearchable() throws {
+        let a = try store.insert(textClip("123 Lê Lợi"), now: date(0))
+        try store.updatePin(id: a.id!, title: "Địa chỉ nhà", folder: "Cá nhân")
+        let found = try store.search("dia chi nha", filter: .all)
+        #expect(found.first?.id == a.id)
+        #expect(found.first?.isPinned == true)
+        #expect(try store.search("ca nhan", filter: .all).count == 1)
+    }
+
+    @Test func blankTitleAndFolderStoredAsNil() throws {
+        let a = try store.insert(textClip("x"), now: date(0))
+        try store.updatePin(id: a.id!, title: "  ", folder: "")
+        let item = try #require(try store.item(id: a.id!))
+        #expect(item.title == nil)
+        #expect(item.folder == nil)
+        #expect(try store.folders().isEmpty)
+    }
+
+    @Test func markUsedMovesToTopAndCounts() throws {
+        let a = try store.insert(textClip("a"), now: date(0))
+        try store.insert(textClip("b"), now: date(1))
+        try store.markUsed(id: a.id!, now: date(2))
+        let items = try store.search("", filter: .all)
+        #expect(items.first?.id == a.id)
+        #expect(items.first?.useCount == 1)
+    }
+
+    @Test func clearHistoryKeepsPinned() throws {
+        let a = try store.insert(textClip("a"), now: date(0))
+        let img = try store.insert(imageClip(3), now: date(1))
+        try store.setPinned(id: a.id!, true)
+        try store.clearHistory(keepPinned: true)
+        #expect(try store.search("", filter: .all).map(\.id) == [a.id])
+        #expect(!FileManager.default.fileExists(atPath: images.url(for: img.imagePath!).path))
+    }
+
+    @Test func deleteRemovesRowAndImage() throws {
+        let img = try store.insert(imageClip(5), now: date(0))
+        try store.delete(id: img.id!)
+        #expect(try store.item(id: img.id!) == nil)
+        #expect(!FileManager.default.fileExists(atPath: images.url(for: img.imagePath!).path))
+    }
+
+    @Test func unpinningTriggersPrune() throws {
+        store.historyLimit = 1
+        let a = try store.insert(textClip("a"), now: date(0))
+        try store.setPinned(id: a.id!, true)
+        try store.insert(textClip("b"), now: date(1))
+        try store.setPinned(id: a.id!, false)
+        #expect(try store.search("", filter: .all).map(\.plainText) == ["b"])
+    }
+
+    @Test func storesFilesAndImageSize() throws {
+        let clip = CapturedClip(kind: .file, plainText: "a.pdf", filePaths: ["/tmp/a.pdf"], contentHash: "f")
+        let item = try store.insert(clip, now: date(0))
+        #expect(try store.item(id: item.id!)?.filePaths == ["/tmp/a.pdf"])
+        let img = try store.insert(imageClip(7), now: date(1))
+        #expect(img.imageWidth == 3)
+        #expect(img.imageHeight == 4)
+    }
+
+    @Test func corruptDatabaseIsMovedAsideAndRecreated() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("clips.sqlite")
+        try Data("this is not a sqlite database at all, just garbage bytes....".utf8).write(to: file)
+        let (queue, recovered) = try AppDatabase.makeQueue(at: file)
+        #expect(recovered)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            .filter { $0.hasPrefix("clips.sqlite.corrupt-") }
+        #expect(backups.count == 1)
+        let fresh = ClipStore(db: queue, images: images)
+        try fresh.insert(textClip("ok"), now: date(0))
+        #expect(try fresh.search("", filter: .all).count == 1)
+    }
+
+    @Test func healthyDatabaseIsNotRecovered() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("clips.sqlite")
+        _ = try AppDatabase.makeQueue(at: file)
+        let (_, recovered) = try AppDatabase.makeQueue(at: file)
+        #expect(!recovered)
+    }
+}

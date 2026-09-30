@@ -1,0 +1,249 @@
+import Foundation
+import GRDB
+
+public enum ClipFilter: String, CaseIterable, Identifiable, Sendable {
+    case all, text, image, file, link, pinned
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .all: "Tất cả"
+        case .text: "Text"
+        case .image: "Ảnh"
+        case .file: "File"
+        case .link: "Link"
+        case .pinned: "Ghim"
+        }
+    }
+}
+
+/// Truy cập lịch sử clipboard: thêm (có chống trùng), tìm kiếm, ghim, dọn dẹp.
+public final class ClipStore: @unchecked Sendable {
+    public static let defaultHistoryLimit = 1_000
+
+    private let db: DatabaseQueue
+    private let images: ImageStore
+    private let limitLock = NSLock()
+    private var _historyLimit = ClipStore.defaultHistoryLimit
+
+    /// Số mục chưa ghim tối đa được giữ.
+    public var historyLimit: Int {
+        get { limitLock.withLock { _historyLimit } }
+        set { limitLock.withLock { _historyLimit = max(1, newValue) } }
+    }
+
+    public init(db: DatabaseQueue, images: ImageStore) {
+        self.db = db
+        self.images = images
+    }
+
+    public func imageURL(for item: ClipItem) -> URL? {
+        item.imagePath.map(images.url(for:))
+    }
+
+    // MARK: - Insert
+
+    @discardableResult
+    public func insert(_ clip: CapturedClip, now: Date = .now) throws -> ClipItem {
+        if let existing = try bumpExisting(hash: clip.contentHash, now: now) {
+            return existing
+        }
+        let imageName = try clip.png.map { try images.save($0) }
+        do {
+            let item = try db.write { db -> ClipItem in
+                var item = ClipItem(
+                    id: nil,
+                    kind: clip.kind,
+                    plainText: clip.plainText,
+                    richData: clip.richData,
+                    richType: clip.richType,
+                    imagePath: imageName,
+                    imageWidth: clip.imageSize.map { Int($0.width) },
+                    imageHeight: clip.imageSize.map { Int($0.height) },
+                    filePaths: clip.filePaths,
+                    sourceBundleID: clip.sourceBundleID,
+                    sourceAppName: clip.sourceAppName,
+                    contentHash: clip.contentHash,
+                    createdAt: now,
+                    lastUsedAt: now,
+                    useCount: 0,
+                    isPinned: false,
+                    title: nil,
+                    folder: nil,
+                    searchText: ClipItem.makeSearchText(plainText: clip.plainText, title: nil, folder: nil)
+                )
+                try item.insert(db)
+                return item
+            }
+            try prune()
+            return item
+        } catch {
+            imageName.map(images.delete)
+            throw error
+        }
+    }
+
+    private func bumpExisting(hash: String, now: Date) throws -> ClipItem? {
+        try db.write { db in
+            guard var item = try ClipItem.filter(Column("contentHash") == hash).fetchOne(db) else { return nil }
+            item.lastUsedAt = now
+            try item.update(db, columns: ["lastUsedAt"])
+            return item
+        }
+    }
+
+    // MARK: - Query
+
+    public func item(id: Int64) throws -> ClipItem? {
+        try db.read { try ClipItem.fetchOne($0, key: id) }
+    }
+
+    public func search(_ query: String, filter: ClipFilter, limit: Int = 200) throws -> [ClipItem] {
+        let folded = VietnameseFolding.fold(query).trimmingCharacters(in: .whitespacesAndNewlines)
+        return try db.read { db in
+            let base = Self.filtered(ClipItem.all(), by: filter)
+            guard !folded.isEmpty else {
+                return try base.limit(limit).fetchAll(db)
+            }
+            let tokens = Self.tokens(in: folded)
+            if !tokens.isEmpty, let pattern = try? FTS5Pattern(rawPattern: Self.prefixPattern(tokens)) {
+                let ftsIDs = try Int64.fetchAll(
+                    db, sql: "SELECT rowid FROM clipItem_ft WHERE clipItem_ft MATCH ?", arguments: [pattern]
+                )
+                let hits = try base.filter(ftsIDs.contains(Column("id"))).limit(limit).fetchAll(db)
+                if !hits.isEmpty { return hits }
+            }
+            // Fallback: so khớp chuỗi con (ký tự đặc biệt, hoặc khớp giữa từ).
+            let terms = tokens.isEmpty ? [folded] : folded.split(whereSeparator: \.isWhitespace).map(String.init)
+            var request = base
+            for term in terms {
+                request = request.filter(Column("searchText").like("%\(Self.escapeLike(term))%", escape: "\\"))
+            }
+            return try request.limit(limit).fetchAll(db)
+        }
+    }
+
+    public func folders() throws -> [String] {
+        try db.read { db in
+            try String.fetchAll(
+                db,
+                sql: "SELECT DISTINCT folder FROM clipItem WHERE isPinned = 1 AND folder IS NOT NULL ORDER BY folder"
+            )
+        }
+    }
+
+    // MARK: - Mutations
+
+    public func markUsed(id: Int64, now: Date = .now) throws {
+        try db.write { db in
+            try db.execute(
+                sql: "UPDATE clipItem SET lastUsedAt = ?, useCount = useCount + 1 WHERE id = ?",
+                arguments: [now, id]
+            )
+        }
+    }
+
+    public func setPinned(id: Int64, _ pinned: Bool) throws {
+        try db.write { db in
+            try db.execute(sql: "UPDATE clipItem SET isPinned = ? WHERE id = ?", arguments: [pinned, id])
+        }
+        if !pinned { try prune() }
+    }
+
+    /// Đặt tên + thư mục cho mục ghim (tự ghim nếu chưa). Chuỗi rỗng → nil.
+    public func updatePin(id: Int64, title: String?, folder: String?) throws {
+        try db.write { db in
+            guard var item = try ClipItem.fetchOne(db, key: id) else { return }
+            item.title = Self.nonBlank(title)
+            item.folder = Self.nonBlank(folder)
+            item.isPinned = true
+            item.searchText = ClipItem.makeSearchText(plainText: item.plainText, title: item.title, folder: item.folder)
+            try item.update(db)
+        }
+    }
+
+    public func delete(id: Int64) throws {
+        let removed = try db.write { db -> ClipItem? in
+            guard let item = try ClipItem.fetchOne(db, key: id) else { return nil }
+            try item.delete(db)
+            return item
+        }
+        removed?.imagePath.map(images.delete)
+    }
+
+    public func clearHistory(keepPinned: Bool = true) throws {
+        let removed = try db.write { db -> [ClipItem] in
+            let request = keepPinned ? ClipItem.filter(Column("isPinned") == false) : ClipItem.all()
+            let items = try request.fetchAll(db)
+            try request.deleteAll(db)
+            return items
+        }
+        removed.compactMap(\.imagePath).forEach(images.delete)
+    }
+
+    /// Xoá mục chưa ghim cũ nhất khi vượt `historyLimit`.
+    public func prune() throws {
+        let limit = historyLimit
+        let removed = try db.write { db -> [ClipItem] in
+            let stale = try ClipItem
+                .filter(Column("isPinned") == false)
+                .order(Column("lastUsedAt").desc, Column("id").desc)
+                .limit(Int.max, offset: limit)
+                .fetchAll(db)
+            guard !stale.isEmpty else { return [] }
+            _ = try ClipItem.deleteAll(db, keys: stale.compactMap(\.id))
+            return stale
+        }
+        removed.compactMap(\.imagePath).forEach(images.delete)
+    }
+
+    // MARK: - Helpers
+
+    private static func filtered(_ request: QueryInterfaceRequest<ClipItem>, by filter: ClipFilter)
+        -> QueryInterfaceRequest<ClipItem>
+    {
+        let recent = [Column("lastUsedAt").desc, Column("id").desc]
+        switch filter {
+        case .all:
+            return request.order(recent)
+        case .text:
+            return request.filter([ClipKind.text.rawValue, ClipKind.richText.rawValue].contains(Column("kind")))
+                .order(recent)
+        case .image:
+            return request.filter(Column("kind") == ClipKind.image.rawValue).order(recent)
+        case .file:
+            return request.filter(Column("kind") == ClipKind.file.rawValue).order(recent)
+        case .link:
+            return request.filter(Column("kind") == ClipKind.url.rawValue).order(recent)
+        case .pinned:
+            return request.filter(Column("isPinned") == true)
+                .order(
+                    SQL("folder IS NULL").sqlExpression,
+                    Column("folder").collating(.localizedCaseInsensitiveCompare),
+                    Column("title").collating(.localizedCaseInsensitiveCompare),
+                    Column("lastUsedAt").desc
+                )
+        }
+    }
+
+    /// Token chữ/số giống cách FTS5 unicode61 tách từ.
+    static func tokens(in s: String) -> [String] {
+        s.split { !($0.isLetter || $0.isNumber) }.map(String.init)
+    }
+
+    static func prefixPattern(_ tokens: [String]) -> String {
+        tokens.map { "\"\($0)\"*" }.joined(separator: " ")
+    }
+
+    private static func escapeLike(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+    }
+
+    private static func nonBlank(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return t
+    }
+}
