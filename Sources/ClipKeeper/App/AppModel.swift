@@ -72,12 +72,15 @@ final class AppModel {
         if let storageWarning { showAlert(title: "ClipKeeper", message: storageWarning) }
     }
 
-    func registerHotkeys() {
-        for action in HotkeyAction.allCases {
+    /// Đăng ký lại mọi phím tắt. Trả về các hành động không đăng ký được (bị app khác giữ).
+    @discardableResult
+    func registerHotkeys() -> [HotkeyAction] {
+        HotkeyAction.allCases.filter { action in
             let ok = hotkeys.register(action, combo: prefs.combo(for: action)) { [weak self] in
                 self?.perform(action)
             }
             if !ok { logger.error("Phím tắt \(action.rawValue, privacy: .public) đang bị app khác dùng") }
+            return !ok
         }
     }
 
@@ -170,7 +173,21 @@ final class AppModel {
     func pasteNextInStack() {
         stackController.pasteNext()
     }
-    func showSettings() {}
+    @ObservationIgnored private lazy var settingsWindow = SettingsWindowController(model: self)
+
+    func showSettings() {
+        panel.hide()
+        settingsWindow.show()
+    }
+
+    func clearHistory() {
+        do {
+            try store.clearHistory(keepPinned: true)
+            historyChanged()
+        } catch {
+            showAlert(title: "Không xoá được lịch sử", message: error.localizedDescription)
+        }
+    }
 
     func showAlert(title: String, message: String) {
         let alert = NSAlert()
