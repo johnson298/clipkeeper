@@ -22,7 +22,7 @@ thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sy
 ```bash
 ./build.sh --install --open   # build + cài vào /Applications + mở (khuyên dùng)
 ./build.sh --open             # build + mở từ thư mục dự án
-swift test                    # 93 unit test cho ClipKeeperCore
+swift test                    # 100 unit test cho ClipKeeperCore
 ```
 
 App ký bằng chứng chỉ **Apple Development** trên máy (nếu có) nên quyền Accessibility không mất sau mỗi lần build.
@@ -50,8 +50,8 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 | ⌘1…9 | Paste mục thứ N |
 | ⌘K | Biến đổi văn bản |
 | ⌘P / ⌘E | Ghim / đặt tên + thư mục |
-| ⌘⌫ | Xoá mục |
-| ⌘← ⌘→ | Đổi tab lọc |
+| ⌘⌫ | Xoá mục (khi ô tìm trống; đang gõ thì là xoá chữ) |
+| ⌘← ⌘→ | Đổi tab lọc (khi ô tìm trống) |
 | Esc | Xoá ô tìm, bấm lần nữa để đóng |
 
 Đổi phím toàn cục trong Cài đặt → Phím tắt.

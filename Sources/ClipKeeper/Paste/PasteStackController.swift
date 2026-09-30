@@ -66,6 +66,16 @@ final class PasteStackController {
         suppressUntil = Date().addingTimeInterval(Self.suppressWindow)
     }
 
+    /// Panel vừa ghi đè clipboard bằng mục khác → sau khi ⌘V của panel đã được xử lý, nạp lại mục kế tiếp của stack.
+    func restoreAfterPanelPaste() {
+        guard isActive else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.suppressWindow))
+            guard let self, self.isActive else { return }
+            self.loadPeekIntoPasteboard()
+        }
+    }
+
     /// Phím dự phòng: paste mục kế tiếp.
     func pasteNext() {
         guard isActive, stack.peek() != nil else { return }

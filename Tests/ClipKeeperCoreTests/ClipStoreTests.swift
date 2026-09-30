@@ -202,6 +202,61 @@ struct ClipStoreTests {
         #expect(try fresh.search("", filter: .all).count == 1)
     }
 
+    @Test func nonCorruptionErrorIsRethrownAndFileKept() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("clips.sqlite")
+        // DB hợp lệ nhưng migration sẽ lỗi (bảng đã tồn tại với schema khác).
+        let queue = try DatabaseQueue(path: file.path)
+        try queue.write { try $0.execute(sql: "CREATE TABLE clipItem (x TEXT); INSERT INTO clipItem VALUES ('giữ lại')") }
+        try queue.close()
+        #expect(throws: (any Error).self) { _ = try AppDatabase.makeQueue(at: file) }
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            .filter { $0.contains(".corrupt-") }
+        #expect(backups.isEmpty)
+        let check = try DatabaseQueue(path: file.path)
+        #expect(try check.read { try String.fetchOne($0, sql: "SELECT x FROM clipItem") } == "giữ lại")
+    }
+
+    @Test func corruptPagesDetectedByQuickCheck() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("clips.sqlite")
+        do {
+            let (queue, _) = try AppDatabase.makeQueue(at: file)
+            let store = ClipStore(db: queue, images: images)
+            for i in 0..<400 {
+                try store.insert(textClip(String(repeating: "nội dung \(i) ", count: 40)), now: date(Double(i)))
+            }
+            try queue.close()
+        }
+        // Ghi rác vào giữa file (giữ nguyên header) để hỏng các trang dữ liệu.
+        let handle = try FileHandle(forUpdating: file)
+        let size = try handle.seekToEnd()
+        try handle.seek(toOffset: size / 2)
+        handle.write(Data(repeating: 0xAB, count: 16_384))
+        try handle.close()
+        let (_, recovered) = try AppDatabase.makeQueue(at: file)
+        #expect(recovered)
+    }
+
+    @Test func sideFilesMovedWithCorruptDatabase() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("clips.sqlite")
+        try Data("this is not a sqlite database at all, just garbage bytes....".utf8).write(to: file)
+        try Data("journal".utf8).write(to: URL(fileURLWithPath: file.path + "-journal"))
+        _ = try AppDatabase.makeQueue(at: file)
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(!names.contains("clips.sqlite-journal"))
+    }
+
+    @Test func concurrentInsertsOfSameContentDoNotFail() throws {
+        let failures = LockedCounter()
+        DispatchQueue.concurrentPerform(iterations: 40) { _ in
+            do { try store.insert(textClip("cùng nội dung")) } catch { failures.increment() }
+        }
+        #expect(failures.value == 0)
+        #expect(try store.search("", filter: .all).count == 1)
+    }
+
     @Test func healthyDatabaseIsNotRecovered() throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("clips.sqlite")
@@ -209,4 +264,11 @@ struct ClipStoreTests {
         let (_, recovered) = try AppDatabase.makeQueue(at: file)
         #expect(!recovered)
     }
+}
+
+final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func increment() { lock.withLock { count += 1 } }
 }

@@ -141,9 +141,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         case Key.p: model.togglePin()
         case Key.e: model.openPinEditor()
         case Key.k: model.openTransforms()
-        case Key.delete: model.deleteSelected()
-        case Key.left: model.cycleFilter(by: -1)
-        case Key.right: model.cycleFilter(by: 1)
+        case Key.delete: return model.handleDeleteShortcut()
+        case Key.left: return model.handleFilterShortcut(by: -1)
+        case Key.right: return model.handleFilterShortcut(by: 1)
         default: return false
         }
         return true

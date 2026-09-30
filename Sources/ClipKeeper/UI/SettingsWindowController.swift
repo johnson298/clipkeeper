@@ -1,13 +1,27 @@
 import AppKit
 import SwiftUI
 
+extension NSUserInterfaceItemIdentifier {
+    static let settingsWindow = NSUserInterfaceItemIdentifier("clipkeeper.settings")
+}
+
+extension Notification.Name {
+    /// Cửa sổ Settings sắp đóng — bộ ghi phím phải huỷ và trả lại phím tắt.
+    static let settingsWillClose = Notification.Name("clipkeeper.settingsWillClose")
+}
+
 @MainActor
-final class SettingsWindowController {
+final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let model: AppModel
     private var window: NSWindow?
 
     init(model: AppModel) {
         self.model = model
+        super.init()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.post(name: .settingsWillClose, object: nil)
     }
 
     func show() {
@@ -25,6 +39,8 @@ final class SettingsWindowController {
             defer: false
         )
         window.title = "Cài đặt ClipKeeper"
+        window.identifier = .settingsWindow
+        window.delegate = self
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(rootView: SettingsView(model: model, prefs: model.prefs))
         window.center()

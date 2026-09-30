@@ -26,7 +26,11 @@ struct HotkeyRecorder: View {
                 Text(hint).font(.system(size: 10.5)).foregroundStyle(.red)
             }
         }
-        .onDisappear(perform: stop)
+        // Rời tab / đóng cửa sổ khi đang ghi → huỷ để đăng ký lại phím tắt.
+        .onDisappear { if isRecording { cancel() } }
+        .onReceive(NotificationCenter.default.publisher(for: .settingsWillClose)) { _ in
+            if isRecording { cancel() }
+        }
     }
 
     private func toggle() {
@@ -38,6 +42,8 @@ struct HotkeyRecorder: View {
         isRecording = true
         onBegin()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Chỉ nuốt phím gõ trong cửa sổ Settings; phím ở panel lịch sử đi qua bình thường.
+            guard event.window?.identifier == .settingsWindow else { return event }
             handle(event)
             return nil
         }

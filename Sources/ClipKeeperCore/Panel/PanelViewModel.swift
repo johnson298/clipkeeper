@@ -114,6 +114,20 @@ public final class PanelViewModel {
         selectedID = fallback
     }
 
+    /// ⌘⌫: khi đang gõ tìm thì để ô tìm kiếm xử lý (xoá tới đầu dòng), không xoá mục.
+    public func handleDeleteShortcut() -> Bool {
+        guard query.isEmpty else { return false }
+        deleteSelected()
+        return true
+    }
+
+    /// ⌘← / ⌘→: khi đang gõ tìm thì để ô tìm kiếm di chuyển con trỏ.
+    public func handleFilterShortcut(by delta: Int) -> Bool {
+        guard query.isEmpty else { return false }
+        cycleFilter(by: delta)
+        return true
+    }
+
     // MARK: - Transforms (⌘K)
 
     public var filteredTransforms: [TextTransform] {

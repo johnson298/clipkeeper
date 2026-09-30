@@ -7,13 +7,13 @@ final class ClipboardWatcher {
     static let pollInterval: TimeInterval = 0.3
 
     private let pasteboard: NSPasteboard
-    private let onSnapshot: @MainActor (PasteboardSnapshot) -> Void
+    private let onChange: @MainActor (RawPasteboard) -> Void
     private var lastChangeCount: Int
     private var timer: Timer?
 
-    init(pasteboard: NSPasteboard = .general, onSnapshot: @escaping @MainActor (PasteboardSnapshot) -> Void) {
+    init(pasteboard: NSPasteboard = .general, onChange: @escaping @MainActor (RawPasteboard) -> Void) {
         self.pasteboard = pasteboard
-        self.onSnapshot = onSnapshot
+        self.onChange = onChange
         lastChangeCount = pasteboard.changeCount
     }
 
@@ -36,11 +36,7 @@ final class ClipboardWatcher {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
         lastChangeCount = count
-        let raw = RawPasteboard.read(from: pasteboard)
-        Task.detached(priority: .userInitiated) {
-            let snapshot = raw.makeSnapshot()
-            await MainActor.run { [weak self] in self?.onSnapshot(snapshot) }
-        }
+        onChange(RawPasteboard.read(from: pasteboard))
     }
 }
 

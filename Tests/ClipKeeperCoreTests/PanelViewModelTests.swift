@@ -91,6 +91,26 @@ struct PanelViewModelTests {
         #expect(model.selectedItem?.plainText == "một")
     }
 
+    @Test func deleteShortcutIgnoredWhileEditingQuery() {
+        model.query = "ba"
+        #expect(model.handleDeleteShortcut() == false)
+        #expect(model.items.map(\.plainText) == ["ba"])
+    }
+
+    @Test func deleteShortcutDeletesWhenQueryEmpty() {
+        #expect(model.handleDeleteShortcut() == true)
+        #expect(model.items.count == 3)
+    }
+
+    @Test func filterShortcutIgnoredWhileEditingQuery() {
+        model.query = "ba"
+        #expect(model.handleFilterShortcut(by: 1) == false)
+        #expect(model.filter == .all)
+        model.query = ""
+        #expect(model.handleFilterShortcut(by: 1) == true)
+        #expect(model.filter == .text)
+    }
+
     @Test func deleteLastSelectsPrevious() {
         model.moveSelection(by: 3)
         model.deleteSelected()

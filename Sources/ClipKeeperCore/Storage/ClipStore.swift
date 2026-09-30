@@ -44,53 +44,53 @@ public final class ClipStore: @unchecked Sendable {
 
     // MARK: - Insert
 
+    /// Thêm mục mới, hoặc đưa mục trùng nội dung lên đầu. Kiểm tra trùng + thêm trong cùng một transaction
+    /// nên các lần copy dồn dập không đụng ràng buộc UNIQUE.
     @discardableResult
     public func insert(_ clip: CapturedClip, now: Date = .now) throws -> ClipItem {
-        if let existing = try bumpExisting(hash: clip.contentHash, now: now) {
-            return existing
-        }
-        let imageName = try clip.png.map { try images.save($0) }
+        var savedImage: String?
         do {
-            let item = try db.write { db -> ClipItem in
-                var item = ClipItem(
-                    id: nil,
-                    kind: clip.kind,
-                    plainText: clip.plainText,
-                    richData: clip.richData,
-                    richType: clip.richType,
-                    imagePath: imageName,
-                    imageWidth: clip.imageSize.map { Int($0.width) },
-                    imageHeight: clip.imageSize.map { Int($0.height) },
-                    filePaths: clip.filePaths,
-                    sourceBundleID: clip.sourceBundleID,
-                    sourceAppName: clip.sourceAppName,
-                    contentHash: clip.contentHash,
-                    createdAt: now,
-                    lastUsedAt: now,
-                    useCount: 0,
-                    isPinned: false,
-                    title: nil,
-                    folder: nil,
-                    searchText: ClipItem.makeSearchText(plainText: clip.plainText, title: nil, folder: nil)
-                )
+            let (item, isNew) = try db.write { db -> (ClipItem, Bool) in
+                if var existing = try ClipItem.filter(Column("contentHash") == clip.contentHash).fetchOne(db) {
+                    existing.lastUsedAt = now
+                    try existing.update(db, columns: ["lastUsedAt"])
+                    return (existing, false)
+                }
+                savedImage = try clip.png.map { try images.save($0) }
+                var item = Self.makeItem(from: clip, imageName: savedImage, now: now)
                 try item.insert(db)
-                return item
+                return (item, true)
             }
-            try prune()
+            if isNew { try prune() }
             return item
         } catch {
-            imageName.map(images.delete)
+            savedImage.map(images.delete)
             throw error
         }
     }
 
-    private func bumpExisting(hash: String, now: Date) throws -> ClipItem? {
-        try db.write { db in
-            guard var item = try ClipItem.filter(Column("contentHash") == hash).fetchOne(db) else { return nil }
-            item.lastUsedAt = now
-            try item.update(db, columns: ["lastUsedAt"])
-            return item
-        }
+    private static func makeItem(from clip: CapturedClip, imageName: String?, now: Date) -> ClipItem {
+        ClipItem(
+            id: nil,
+            kind: clip.kind,
+            plainText: clip.plainText,
+            richData: clip.richData,
+            richType: clip.richType,
+            imagePath: imageName,
+            imageWidth: clip.imageSize.map { Int($0.width) },
+            imageHeight: clip.imageSize.map { Int($0.height) },
+            filePaths: clip.filePaths,
+            sourceBundleID: clip.sourceBundleID,
+            sourceAppName: clip.sourceAppName,
+            contentHash: clip.contentHash,
+            createdAt: now,
+            lastUsedAt: now,
+            useCount: 0,
+            isPinned: false,
+            title: nil,
+            folder: nil,
+            searchText: ClipItem.makeSearchText(plainText: clip.plainText, title: nil, folder: nil)
+        )
     }
 
     // MARK: - Query

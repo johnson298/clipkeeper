@@ -18,6 +18,7 @@ final class AppModel {
     @ObservationIgnored let pasteService: PasteService
     let stackController: PasteStackController
     @ObservationIgnored private var watcher: ClipboardWatcher?
+    @ObservationIgnored private var captureQueue: AsyncStream<(RawPasteboard, CaptureSettings)>.Continuation?
     @ObservationIgnored private let logger = Logger(subsystem: "com.clipkeeper", category: "app")
 
     /// Tăng mỗi khi lịch sử thay đổi để UI tải lại.
@@ -61,7 +62,8 @@ final class AppModel {
     }
 
     func start() {
-        let watcher = ClipboardWatcher { [weak self] snapshot in self?.handle(snapshot) }
+        startCapturePipeline()
+        let watcher = ClipboardWatcher { [weak self] raw in self?.enqueue(raw) }
         watcher.start()
         self.watcher = watcher
         registerHotkeys()
@@ -94,18 +96,29 @@ final class AppModel {
 
     // MARK: - Capture
 
-    private func handle(_ snapshot: PasteboardSnapshot) {
-        guard case let .capture(clip) = CapturePolicy.evaluate(snapshot, settings: prefs.captureSettings) else { return }
+    /// Một consumer duy nhất xử lý lần lượt (chuyển ảnh → policy → lưu) nên thứ tự lưu = thứ tự copy.
+    private func startCapturePipeline() {
+        let (stream, continuation) = AsyncStream.makeStream(of: (RawPasteboard, CaptureSettings).self)
+        captureQueue = continuation
         let store = self.store
         Task.detached(priority: .userInitiated) { [weak self] in
-            do {
-                let item = try store.insert(clip)
-                await self?.didCapture(item)
-            } catch {
-                Logger(subsystem: "com.clipkeeper", category: "app")
-                    .error("Lưu clip thất bại: \(error.localizedDescription, privacy: .public)")
+            let logger = Logger(subsystem: "com.clipkeeper", category: "capture")
+            for await (raw, settings) in stream {
+                guard case let .capture(clip) = CapturePolicy.evaluate(raw.makeSnapshot(), settings: settings) else {
+                    continue
+                }
+                do {
+                    let item = try store.insert(clip)
+                    await self?.didCapture(item)
+                } catch {
+                    logger.error("Lưu clip thất bại: \(error.localizedDescription, privacy: .public)")
+                }
             }
         }
+    }
+
+    private func enqueue(_ raw: RawPasteboard) {
+        captureQueue?.yield((raw, prefs.captureSettings))
     }
 
     private func didCapture(_ item: ClipItem) {
@@ -141,6 +154,7 @@ final class AppModel {
             let outcome = await pasteService.paste(item, mode: effective)
             report(outcome)
             historyChanged()
+            stackController.restoreAfterPanelPaste()
         }
     }
 
