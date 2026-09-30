@@ -13,6 +13,9 @@ final class AppModel {
     @ObservationIgnored let store: ClipStore
     @ObservationIgnored private(set) var storageWarning: String?
     @ObservationIgnored let hotkeys = HotkeyCenter()
+    @ObservationIgnored let panelModel: PanelViewModel
+    @ObservationIgnored private let panel: PanelController
+    @ObservationIgnored let pasteService: PasteService
     @ObservationIgnored private var watcher: ClipboardWatcher?
     @ObservationIgnored private let logger = Logger(subsystem: "com.clipkeeper", category: "app")
 
@@ -24,10 +27,19 @@ final class AppModel {
         self.store = store
         storageWarning = warning
         store.historyLimit = prefs.historyLimit
+        panelModel = PanelViewModel(store: store)
+        panel = PanelController(model: panelModel, imageURL: { store.imageURL(for: $0) })
+        pasteService = PasteService(store: store)
+        panelModel.onPaste = { [weak self] item, mode in self?.paste(item, mode: mode) }
+        panelModel.onHistoryChanged = { [weak self] in self?.historyChanged() }
     }
 
+    /// `CLIPKEEPER_DATA_DIR` cho phép chạy với dữ liệu riêng (test UI không đụng lịch sử thật).
     static var supportDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let custom = ProcessInfo.processInfo.environment["CLIPKEEPER_DATA_DIR"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ClipKeeper", isDirectory: true)
     }
 
@@ -51,6 +63,10 @@ final class AppModel {
         watcher.start()
         self.watcher = watcher
         registerHotkeys()
+        askForAccessibilityOnce()
+        if CommandLine.arguments.contains("--show-panel") {
+            Task { try? await Task.sleep(for: .milliseconds(500)); togglePanel() }
+        }
         if let storageWarning { showAlert(title: "ClipKeeper", message: storageWarning) }
     }
 
@@ -88,12 +104,13 @@ final class AppModel {
     }
 
     private func didCapture(_ item: ClipItem) {
-        revision += 1
+        historyChanged()
         if prefs.playSound { NSSound(named: "Tink")?.play() }
     }
 
     func historyChanged() {
         revision += 1
+        if panel.isVisible { panelModel.reload() }
     }
 
     func applyHistoryLimit() {
@@ -104,7 +121,44 @@ final class AppModel {
 
     // MARK: - Actions (được nối ở các phần sau)
 
-    func togglePanel() {}
+    func togglePanel() {
+        panel.toggle()
+    }
+
+    // MARK: - Paste
+
+    func paste(_ item: ClipItem, mode: PasteMode) {
+        panel.hide()
+        let effective: PasteMode = (mode == .original && prefs.alwaysPlainText && item.kind == .richText) ? .plainText : mode
+        Task {
+            let outcome = await pasteService.paste(item, mode: effective)
+            report(outcome)
+            historyChanged()
+        }
+    }
+
+    func report(_ outcome: PasteOutcome) {
+        switch outcome {
+        case .pasted:
+            break
+        case .copiedNeedsPermission:
+            ToastCenter.shared.show(
+                "Đã copy — bấm ⌘V để dán. Cấp quyền Accessibility để ClipKeeper tự paste.",
+                symbol: "hand.raised.fill",
+                actionTitle: "Cấp quyền"
+            ) { PasteService.openAccessibilitySettings() }
+        case let .failed(message):
+            ToastCenter.shared.show(message, symbol: "exclamationmark.triangle.fill")
+        }
+    }
+
+    private func askForAccessibilityOnce() {
+        let key = "askedAccessibility"
+        guard !PasteService.isTrusted, !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        PasteService.requestAccessibility()
+    }
+
     func toggleStack() {}
     func pasteNextInStack() {}
     func showSettings() {}

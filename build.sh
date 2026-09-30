@@ -100,7 +100,7 @@ fi
 
 if [[ "${OPEN}" == true ]]; then
   echo "==> Mở app…"
-  pkill -x "${APP_NAME}" >/dev/null 2>&1 || true
+  pkill -x "${APP_NAME}" >/dev/null 2>&1 && sleep 1 || true
   if [[ "${INSTALL}" == true ]]; then
     open "/Applications/${APP}"
   else
