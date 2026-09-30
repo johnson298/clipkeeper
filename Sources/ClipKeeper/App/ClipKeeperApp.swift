@@ -1,6 +1,45 @@
-import ClipKeeperCore
+import AppKit
+import SwiftUI
 
 @main
-enum ClipKeeperMain {
-    static func main() {}
+struct ClipKeeperApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var model = AppModel.shared
+
+    var body: some Scene {
+        MenuBarExtra {
+            MenuBarContent(model: model, prefs: model.prefs)
+        } label: {
+            Image(systemName: menuBarSymbol)
+        }
+    }
+
+    private var menuBarSymbol: String {
+        if model.prefs.isPaused { return "pause.circle" }
+        return "doc.on.clipboard"
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            AppModel.shared.start()
+        }
+    }
+}
+
+struct MenuBarContent: View {
+    let model: AppModel
+    @Bindable var prefs: Preferences
+
+    var body: some View {
+        Button("Mở lịch sử (\(prefs.combo(for: .togglePanel).display))") { model.togglePanel() }
+        Divider()
+        Toggle("Tạm dừng ghi clipboard", isOn: $prefs.isPaused)
+        Divider()
+        Button("Cài đặt…") { model.showSettings() }
+            .keyboardShortcut(",")
+        Button("Thoát ClipKeeper") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
+    }
 }
