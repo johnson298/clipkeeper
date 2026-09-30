@@ -15,6 +15,7 @@ struct ClipKeeperApp: App {
     }
 
     private var menuBarSymbol: String {
+        if model.stackController.isActive { return "square.stack.3d.up.fill" }
         if model.prefs.isPaused { return "pause.circle" }
         return "doc.on.clipboard"
     }
@@ -32,8 +33,14 @@ struct MenuBarContent: View {
     let model: AppModel
     @Bindable var prefs: Preferences
 
+    private var stackTitle: String {
+        let key = prefs.combo(for: .toggleStack).display
+        return model.stackController.isActive ? "Tắt Paste Stack (\(key))" : "Bật Paste Stack (\(key))"
+    }
+
     var body: some View {
         Button("Mở lịch sử (\(prefs.combo(for: .togglePanel).display))") { model.togglePanel() }
+        Button(stackTitle) { model.toggleStack() }
         Divider()
         Toggle("Tạm dừng ghi clipboard", isOn: $prefs.isPaused)
         Divider()

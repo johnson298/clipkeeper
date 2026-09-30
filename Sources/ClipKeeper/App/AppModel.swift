@@ -16,6 +16,7 @@ final class AppModel {
     @ObservationIgnored let panelModel: PanelViewModel
     @ObservationIgnored private let panel: PanelController
     @ObservationIgnored let pasteService: PasteService
+    let stackController: PasteStackController
     @ObservationIgnored private var watcher: ClipboardWatcher?
     @ObservationIgnored private let logger = Logger(subsystem: "com.clipkeeper", category: "app")
 
@@ -30,6 +31,7 @@ final class AppModel {
         panelModel = PanelViewModel(store: store)
         panel = PanelController(model: panelModel, imageURL: { store.imageURL(for: $0) })
         pasteService = PasteService(store: store)
+        stackController = PasteStackController(pasteService: pasteService)
         panelModel.onPaste = { [weak self] item, mode in self?.paste(item, mode: mode) }
         panelModel.onHistoryChanged = { [weak self] in self?.historyChanged() }
     }
@@ -106,6 +108,7 @@ final class AppModel {
     private func didCapture(_ item: ClipItem) {
         historyChanged()
         if prefs.playSound { NSSound(named: "Tink")?.play() }
+        stackController.didCapture(item)
     }
 
     func historyChanged() {
@@ -129,6 +132,7 @@ final class AppModel {
 
     func paste(_ item: ClipItem, mode: PasteMode) {
         panel.hide()
+        stackController.suppressNextPaste()
         let effective: PasteMode = (mode == .original && prefs.alwaysPlainText && item.kind == .richText) ? .plainText : mode
         Task {
             let outcome = await pasteService.paste(item, mode: effective)
@@ -159,8 +163,13 @@ final class AppModel {
         PasteService.requestAccessibility()
     }
 
-    func toggleStack() {}
-    func pasteNextInStack() {}
+    func toggleStack() {
+        stackController.toggle(order: prefs.stackOrder)
+    }
+
+    func pasteNextInStack() {
+        stackController.pasteNext()
+    }
     func showSettings() {}
 
     func showAlert(title: String, message: String) {
