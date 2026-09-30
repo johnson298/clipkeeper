@@ -1,0 +1,91 @@
+# ClipKeeper
+
+Clipboard manager macOS native (SwiftUI + AppKit), chạy **local** trên menu bar, dùng cá nhân —
+thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sync, không mạng.
+
+## Tính năng
+
+- **Lịch sử + tìm kiếm** — ⇧⌘V mở panel giữa màn hình; gõ tìm (không dấu vẫn ra: "dia chi" → "Địa chỉ"),
+  lọc Tất cả · Text · Ảnh · File · Link · Ghim, xem trước bên phải.
+- **Paste thẳng** — ↩ dán vào app đang dùng, ⇧↩ dán plain text, ⌘1…9 dán nhanh.
+- **Ghim / snippet** — ⌘P ghim, ⌘E đặt tên + thư mục; tab Ghim nhóm theo thư mục. Mục ghim không bao giờ bị dọn.
+- **Biến đổi văn bản** — ⌘K: plain text, trim, xoá dòng trống, gộp 1 dòng, HOA/thường/Title/đầu câu,
+  bỏ dấu tiếng Việt, URL encode/decode, format JSON.
+- **Paste Stack** — ⌃⇧⌘V bật; copy nhiều thứ liên tiếp rồi ⌘V, ⌘V, ⌘V để dán lần lượt (FIFO/LIFO). HUD góc phải-dưới.
+- **Ảnh & file** — lưu ảnh chụp màn hình/ảnh copy (PNG riêng), file copy từ Finder.
+- **Riêng tư** — bỏ qua nội dung đánh dấu concealed/transient (1Password, Bitwarden, Keychain…),
+  danh sách app bị chặn, tạm dừng ghi.
+- Giữ tối đa 1.000 mục chưa ghim (đổi trong Cài đặt), text > 1 MB bị cắt, ảnh > 20 MB bỏ qua.
+
+## Chạy
+
+```bash
+./build.sh --install --open   # build + cài vào /Applications + mở (khuyên dùng)
+./build.sh --open             # build + mở từ thư mục dự án
+swift test                    # 93 unit test cho ClipKeeperCore
+```
+
+App ký bằng chứng chỉ **Apple Development** trên máy (nếu có) nên quyền Accessibility không mất sau mỗi lần build.
+Không có chứng chỉ → ký ad-hoc, có thể phải cấp lại quyền sau mỗi lần build.
+
+## Quyền Accessibility (cần để tự paste)
+
+Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Accessibility → bật ClipKeeper**
+(hoặc Cài đặt → tab Quyền). Không có quyền: chọn mục vẫn copy vào clipboard, bạn tự bấm ⌘V; Paste Stack dùng ⌥⌘V.
+
+"Mở cùng macOS" chỉ hoạt động khi app nằm trong `/Applications` (`./build.sh --install`).
+
+## Phím tắt
+
+| Toàn cục | |
+|---|---|
+| ⇧⌘V | Mở/đóng panel lịch sử |
+| ⌃⇧⌘V | Bật/tắt Paste Stack |
+| ⌥⌘V | Paste mục kế tiếp trong Stack (dự phòng) |
+
+| Trong panel | |
+|---|---|
+| ↑ ↓ | Chọn |
+| ↩ / ⇧↩ | Paste / paste plain text |
+| ⌘1…9 | Paste mục thứ N |
+| ⌘K | Biến đổi văn bản |
+| ⌘P / ⌘E | Ghim / đặt tên + thư mục |
+| ⌘⌫ | Xoá mục |
+| ⌘← ⌘→ | Đổi tab lọc |
+| Esc | Xoá ô tìm, bấm lần nữa để đóng |
+
+Đổi phím toàn cục trong Cài đặt → Phím tắt.
+
+## Dữ liệu
+
+`~/Library/Application Support/ClipKeeper/` — `clips.sqlite` (SQLite + FTS5) và `Images/`.
+DB hỏng → tự đổi tên thành `clips.sqlite.corrupt-<timestamp>` và tạo mới.
+
+Test UI với dữ liệu riêng (không đụng lịch sử thật):
+
+```bash
+CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
+```
+
+## Checklist test tay
+
+- [ ] ⇧⌘V mở panel trên Chrome, VS Code, Notes, Terminal; Esc đóng; click ra ngoài đóng.
+- [ ] Gõ "dia chi" tìm ra mục có "Địa chỉ"; gõ ký tự lạ (`"`, `*`, `(`) không lỗi.
+- [ ] ↩ paste đúng vào ô đang nhập; ⇧↩ paste text không định dạng vào Pages/Notes.
+- [ ] Chụp màn hình vào clipboard (⌃⇧⌘4) → mục Ảnh có thumbnail; ↩ dán ảnh vào Notes.
+- [ ] Copy file trong Finder → mục File; ↩ dán vào Finder/Mail.
+- [ ] ⌘K → "Bỏ dấu tiếng Việt" → dán ra chữ không dấu.
+- [ ] ⌘P ghim, ⌘E đặt tên "Địa chỉ nhà" + thư mục → tab Ghim nhóm đúng; tìm theo tên được.
+- [ ] ⌃⇧⌘V, copy A, B, C → ⌘V ×3 ra A, B, C; stack tự tắt; HUD biến mất.
+- [ ] Copy mật khẩu từ 1Password/Passwords → không xuất hiện trong lịch sử.
+- [ ] Cài đặt → đổi phím mở panel → phím mới hoạt động, phím cũ hết tác dụng.
+
+## Cấu trúc
+
+```
+Sources/ClipKeeperCore/   logic thuần, có test: Capture (policy), Storage (GRDB/FTS5, ảnh),
+                          Paste (stack), Text (biến đổi, bỏ dấu), Hotkey (combo), Panel (view model)
+Sources/ClipKeeper/       AppKit/SwiftUI: App (menu bar, AppModel, prefs), Capture (watcher),
+                          Hotkey (Carbon), Paste (PasteService, Paste Stack), UI (panel, HUD, toast, settings)
+docs/superpowers/         spec + implementation plan
+```

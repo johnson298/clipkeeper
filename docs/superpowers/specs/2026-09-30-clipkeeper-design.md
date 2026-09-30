@@ -20,7 +20,8 @@ Ngoài phạm vi: sync iCloud, chia sẻ, OCR ảnh, App Store/sandbox.
   Fallback ký ad-hoc nếu không tìm thấy identity.
 - Dependencies (SPM):
   - `GRDB.swift` — SQLite + FTS5.
-  - `KeyboardShortcuts` (sindresorhus) — phím tắt toàn cục, đổi được trong Settings.
+  - ~~`KeyboardShortcuts`~~ — bỏ khi triển khai: resource bundle của nó phải nằm ở gốc `.app` làm hỏng codesign.
+    Thay bằng Carbon `RegisterEventHotKey` + bộ ghi phím tự viết.
 
 ## Cấu trúc
 
