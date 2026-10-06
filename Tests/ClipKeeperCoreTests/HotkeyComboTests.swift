@@ -34,6 +34,8 @@ struct HotkeyComboTests {
         #expect(HotkeyAction.togglePanel.defaultCombo.display == "⇧⌘V")
         #expect(HotkeyAction.toggleStack.defaultCombo.display == "⌃⇧⌘V")
         #expect(HotkeyAction.pasteNext.defaultCombo.display == "⌥⌘V")
+        #expect(HotkeyAction.splitCopy.defaultCombo.display == "⌃⇧⌘C")
+        #expect(HotkeyAction.splitCopy.defaultCombo.keyCode == 8)
     }
 
     @Test func defaultsAreDistinct() {

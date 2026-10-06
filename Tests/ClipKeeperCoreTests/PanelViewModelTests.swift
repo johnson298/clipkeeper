@@ -61,7 +61,7 @@ struct PanelViewModelTests {
         model.cycleFilter(by: 1)
         #expect(model.filter == .all)
         model.cycleFilter(by: 1)
-        #expect(model.filter == .text)
+        #expect(model.filter == .frontmostApp)
     }
 
     @Test func pasteSelectedForwardsItemAndMode() {
@@ -108,7 +108,7 @@ struct PanelViewModelTests {
         #expect(model.filter == .all)
         model.query = ""
         #expect(model.handleFilterShortcut(by: 1) == true)
-        #expect(model.filter == .text)
+        #expect(model.filter == .frontmostApp)
     }
 
     @Test func deleteLastSelectsPrevious() {
@@ -164,6 +164,101 @@ struct PanelViewModelTests {
         model.openPinEditor()
         #expect(model.folders == ["Số"])
         #expect(model.pinTitle == "Số ba")
+    }
+
+    // MARK: - ⇧↩ trên ảnh/file
+
+    @Test func plainTextModeFallsBackToOriginalForImages() {
+        var modes: [PasteMode] = []
+        model.onPaste = { _, mode in modes.append(mode) }
+        model.moveSelection(by: 3) // ảnh
+        model.pasteSelected(mode: .plainText)
+        #expect(modes == [.original])
+    }
+
+    // MARK: - Chọn nhiều + gộp
+
+    @Test func shiftArrowMarksRange() {
+        model.extendSelection(by: 1)
+        model.extendSelection(by: 1)
+        #expect(model.markedItems.map(\.plainText) == ["ba", "hai", "một"])
+        #expect(model.selectedItem?.plainText == "một")
+    }
+
+    @Test func plainArrowClearsMarks() {
+        model.extendSelection(by: 1)
+        model.moveSelection(by: 1)
+        #expect(model.markedItems.map(\.plainText) == ["một"])
+    }
+
+    @Test func toggleMarkAddsAndRemoves() {
+        let hai = model.items[1].id!
+        model.toggleMark(id: hai)
+        #expect(model.markedItems.map(\.plainText) == ["ba", "hai"])
+        model.toggleMark(id: hai)
+        #expect(model.markedItems.map(\.plainText) == ["ba"])
+    }
+
+    @Test func mergeNeedsTwoTextItems() {
+        model.openMerge()
+        #expect(model.overlay == .none)
+        #expect(model.errorMessage != nil)
+        model.moveSelection(by: 2)
+        model.extendSelection(by: 1) // "một" + ảnh
+        model.openMerge()
+        #expect(model.overlay == .none)
+    }
+
+    @Test func mergePastesJoinedTextInListOrder() {
+        var merged: [String] = []
+        model.onPasteText = { merged.append($0) }
+        model.toggleMark(id: model.items[2].id!) // "một"
+        model.toggleMark(id: model.items[3].id!) // ảnh → bỏ qua
+        model.openMerge()
+        #expect(model.overlay == .merge)
+        model.moveMerge(by: 1) // comma
+        model.applySelectedMerge()
+        #expect(merged == ["ba, một"])
+        #expect(model.overlay == .none)
+        #expect(model.markedItems.count == 1)
+    }
+
+    // MARK: - Sửa nội dung
+
+    @Test func editorSavesNewContent() throws {
+        model.openEditor()
+        #expect(model.overlay == .editor)
+        #expect(model.editText == "ba")
+        model.editText = "ba đã sửa"
+        model.saveEdit()
+        #expect(model.overlay == .none)
+        #expect(model.selectedItem?.plainText == "ba đã sửa")
+    }
+
+    @Test func editorUnavailableForImages() {
+        model.moveSelection(by: 3)
+        model.openEditor()
+        #expect(model.overlay == .none)
+    }
+
+    @Test func editorBlankShowsError() {
+        model.openEditor()
+        model.editText = "  "
+        model.saveEdit()
+        #expect(model.overlay == .editor)
+        #expect(model.errorMessage != nil)
+    }
+
+    // MARK: - Tab "App này"
+
+    @Test func appTabUsesFrontmostBundle() throws {
+        try store.insert(CapturePolicy.textClip("từ code", sourceBundleID: "code"), now: Date(timeIntervalSince1970: 2_000))
+        model.prepareForShow(frontmostBundleID: "code", frontmostAppName: "VS Code", startOnAppTab: true)
+        #expect(model.filter == .frontmostApp)
+        #expect(model.items.map(\.plainText) == ["từ code"])
+        #expect(model.frontmostAppName == "VS Code")
+        model.prepareForShow(frontmostBundleID: "code", frontmostAppName: "VS Code", startOnAppTab: false)
+        #expect(model.filter == .all)
     }
 
     @Test func pinnedFilterShowsOnlyPinned() {

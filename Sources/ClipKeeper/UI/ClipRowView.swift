@@ -5,6 +5,8 @@ struct ClipRowView: View {
     let item: ClipItem
     let index: Int
     let isSelected: Bool
+    /// Được chọn thêm để gộp (⇧↑↓ / ⌘-click).
+    var isMarked = false
     let imageURL: URL?
 
     var body: some View {
@@ -37,9 +39,20 @@ struct ClipRowView: View {
         .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(isSelected ? AnyShapeStyle(Theme.accent.gradient) : AnyShapeStyle(Color.clear))
+                .fill(rowFill)
         )
+        .overlay(alignment: .leading) {
+            if isMarked {
+                Capsule().fill(Theme.accent).frame(width: 3).padding(.vertical, 6)
+            }
+        }
         .contentShape(Rectangle())
+    }
+
+    private var rowFill: AnyShapeStyle {
+        if isSelected { return AnyShapeStyle(Theme.accent.gradient) }
+        if isMarked { return AnyShapeStyle(Theme.accent.opacity(0.16)) }
+        return AnyShapeStyle(Color.clear)
     }
 
     private var subtitle: String {

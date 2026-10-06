@@ -15,6 +15,7 @@ enum PasteOutcome: Equatable {
 final class PasteService {
     static let pasteDelay: Duration = .milliseconds(50)
     private static let keyCodeV: CGKeyCode = 9
+    private static let keyCodeC: CGKeyCode = 8
     private static let ownMarker = NSPasteboard.PasteboardType(CapturePolicy.ownMarkerType)
 
     private let store: ClipStore
@@ -119,9 +120,17 @@ final class PasteService {
     }
 
     static func sendCommandV() {
+        sendCommand(keyCodeV)
+    }
+
+    static func sendCommandC() {
+        sendCommand(keyCodeC)
+    }
+
+    private static func sendCommand(_ keyCode: CGKeyCode) {
         let source = CGEventSource(stateID: .combinedSessionState)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: keyCodeV, keyDown: true)
-        let up = CGEvent(keyboardEventSource: source, virtualKey: keyCodeV, keyDown: false)
+        let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
+        let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
         down?.flags = .maskCommand
         up?.flags = .maskCommand
         down?.post(tap: .cghidEventTap)

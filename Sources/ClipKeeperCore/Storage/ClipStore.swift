@@ -1,14 +1,21 @@
 import Foundation
 import GRDB
 
+public enum ClipStoreError: Error, Equatable {
+    case notFound
+    case notEditable
+    case emptyContent
+}
+
 public enum ClipFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, text, image, file, link, pinned
+    case all, frontmostApp, text, image, file, link, pinned
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
         case .all: "Tất cả"
+        case .frontmostApp: "App này"
         case .text: "Text"
         case .image: "Ảnh"
         case .file: "File"
@@ -99,10 +106,13 @@ public final class ClipStore: @unchecked Sendable {
         try db.read { try ClipItem.fetchOne($0, key: id) }
     }
 
-    public func search(_ query: String, filter: ClipFilter, limit: Int = 200) throws -> [ClipItem] {
+    /// `frontmostBundleID` chỉ dùng cho tab `.frontmostApp` (nil → không có kết quả).
+    public func search(
+        _ query: String, filter: ClipFilter, frontmostBundleID: String? = nil, limit: Int = 200
+    ) throws -> [ClipItem] {
         let folded = VietnameseFolding.fold(query).trimmingCharacters(in: .whitespacesAndNewlines)
         return try db.read { db in
-            let base = Self.filtered(ClipItem.all(), by: filter)
+            let base = Self.filtered(ClipItem.all(), by: filter, frontmostBundleID: frontmostBundleID)
             guard !folded.isEmpty else {
                 return try base.limit(limit).fetchAll(db)
             }
@@ -133,7 +143,65 @@ public final class ClipStore: @unchecked Sendable {
         }
     }
 
+    public func unpinnedCount() throws -> Int {
+        try db.read { try ClipItem.filter(Column("isPinned") == false).fetchCount($0) }
+    }
+
+    public func countOlderThan(_ cutoff: Date) throws -> Int {
+        try db.read { try Self.olderThan(cutoff).fetchCount($0) }
+    }
+
     // MARK: - Mutations
+
+    /// Sửa nội dung một mục text/link. Nếu nội dung mới trùng một mục khác, gộp hai mục
+    /// (giữ ghim/tên/thư mục của mục kia nếu mục này chưa có).
+    @discardableResult
+    public func updateContent(id: Int64, text: String) throws -> ClipItem {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ClipStoreError.emptyContent }
+        let clip = CapturePolicy.textClip(text)
+        let (item, removedImage) = try db.write { db -> (ClipItem, String?) in
+            guard var item = try ClipItem.fetchOne(db, key: id) else { throw ClipStoreError.notFound }
+            guard [.text, .richText, .url].contains(item.kind) else { throw ClipStoreError.notEditable }
+            var removedImage: String?
+            if let duplicate = try ClipItem
+                .filter(Column("contentHash") == clip.contentHash && Column("id") != id)
+                .fetchOne(db)
+            {
+                item.isPinned = item.isPinned || duplicate.isPinned
+                item.title = item.title ?? duplicate.title
+                item.folder = item.folder ?? duplicate.folder
+                item.useCount += duplicate.useCount
+                removedImage = duplicate.imagePath
+                try duplicate.delete(db)
+            }
+            item.kind = clip.kind
+            item.plainText = clip.plainText
+            item.richData = nil
+            item.richType = nil
+            item.contentHash = clip.contentHash
+            item.searchText = ClipItem.makeSearchText(plainText: item.plainText, title: item.title, folder: item.folder)
+            try item.update(db)
+            return (item, removedImage)
+        }
+        removedImage.map(images.delete)
+        return item
+    }
+
+    /// Xoá các mục chưa ghim dùng lần cuối trước `cutoff`. Trả về số mục đã xoá.
+    @discardableResult
+    public func pruneOlderThan(_ cutoff: Date) throws -> Int {
+        let removed = try db.write { db -> [ClipItem] in
+            let stale = try Self.olderThan(cutoff).fetchAll(db)
+            _ = try ClipItem.deleteAll(db, keys: stale.compactMap(\.id))
+            return stale
+        }
+        removed.compactMap(\.imagePath).forEach(images.delete)
+        return removed.count
+    }
+
+    private static func olderThan(_ cutoff: Date) -> QueryInterfaceRequest<ClipItem> {
+        ClipItem.filter(Column("isPinned") == false && Column("lastUsedAt") < cutoff)
+    }
 
     public func markUsed(id: Int64, now: Date = .now) throws {
         try db.write { db in
@@ -200,13 +268,17 @@ public final class ClipStore: @unchecked Sendable {
 
     // MARK: - Helpers
 
-    private static func filtered(_ request: QueryInterfaceRequest<ClipItem>, by filter: ClipFilter)
+    private static func filtered(
+        _ request: QueryInterfaceRequest<ClipItem>, by filter: ClipFilter, frontmostBundleID: String?
+    )
         -> QueryInterfaceRequest<ClipItem>
     {
         let recent = [Column("lastUsedAt").desc, Column("id").desc]
         switch filter {
         case .all:
             return request.order(recent)
+        case .frontmostApp:
+            return request.filter(Column("sourceBundleID") == frontmostBundleID).order(recent)
         case .text:
             return request.filter([ClipKind.text.rawValue, ClipKind.richText.rawValue].contains(Column("kind")))
                 .order(recent)

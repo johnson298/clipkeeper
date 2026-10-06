@@ -51,6 +51,7 @@ public enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
     case togglePanel
     case toggleStack
     case pasteNext
+    case splitCopy
 
     public var id: String { rawValue }
 
@@ -59,16 +60,20 @@ public enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .togglePanel: "Mở lịch sử clipboard"
         case .toggleStack: "Bật/tắt Paste Stack"
         case .pasteNext: "Paste mục kế tiếp trong Stack"
+        case .splitCopy: "Split Copy (tách dòng thành nhiều mục)"
         }
     }
 
     private static let keyCodeV: UInt32 = 9
+    private static let keyCodeC: UInt32 = 8
 
     public var defaultCombo: HotkeyCombo {
         switch self {
         case .togglePanel: HotkeyCombo(keyCode: Self.keyCodeV, modifiers: [.shift, .command], key: "V")
         case .toggleStack: HotkeyCombo(keyCode: Self.keyCodeV, modifiers: [.control, .shift, .command], key: "V")
         case .pasteNext: HotkeyCombo(keyCode: Self.keyCodeV, modifiers: [.option, .command], key: "V")
+        // Không dùng ⌘⇧C: trùng phím Inspect/DevTools của Chrome, Brave.
+        case .splitCopy: HotkeyCombo(keyCode: Self.keyCodeC, modifiers: [.control, .shift, .command], key: "C")
         }
     }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import ClipKeeperCore
 import SwiftUI
 
@@ -58,7 +59,8 @@ struct HistoryPanelView: View {
                 Button { model.filter = filter } label: {
                     HStack(spacing: 4) {
                         if filter == .pinned { Image(systemName: "pin.fill").font(.system(size: 9)) }
-                        Text(filter.title)
+                        if filter == .frontmostApp { Image(systemName: "app.badge").font(.system(size: 9)) }
+                        Text(title(for: filter))
                     }
                     .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
                     .padding(.horizontal, 10)
@@ -79,6 +81,11 @@ struct HistoryPanelView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
+    }
+
+    private func title(for filter: ClipFilter) -> String {
+        guard filter == .frontmostApp, let name = model.frontmostAppName else { return filter.title }
+        return name
     }
 
     // MARK: - List
@@ -102,14 +109,14 @@ struct HistoryPanelView: View {
                         }
                         ClipRowView(
                             item: item, index: index, isSelected: item.id == model.selectedID,
-                            imageURL: imageURL(item)
+                            isMarked: model.isMarked(item), imageURL: imageURL(item)
                         )
                         .id(item.id)
                         .onTapGesture(count: 2) {
                             model.selectedID = item.id
                             model.pasteSelected()
                         }
-                        .simultaneousGesture(TapGesture().onEnded { model.selectedID = item.id })
+                        .simultaneousGesture(TapGesture().onEnded { select(item) })
                     }
                 }
                 .padding(8)
@@ -118,6 +125,17 @@ struct HistoryPanelView: View {
                 guard let id else { return }
                 proxy.scrollTo(id)
             }
+        }
+    }
+
+    /// Click thường: chọn. ⌘-click: thêm/bỏ khỏi vùng chọn để gộp.
+    private func select(_ item: ClipItem) {
+        guard let id = item.id else { return }
+        if NSEvent.modifierFlags.contains(.command) {
+            model.toggleMark(id: id)
+        } else {
+            model.moveSelection(by: 0)
+            model.selectedID = id
         }
     }
 
@@ -152,12 +170,15 @@ struct HistoryPanelView: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
+            if model.markedItems.count >= 2 {
+                KeyHint(keys: "⌘M", label: "Gộp \(model.markedItems.count) mục")
+            }
             KeyHint(keys: "↩", label: "Paste")
             KeyHint(keys: "⇧↩", label: "Plain text")
             KeyHint(keys: "⌘K", label: "Biến đổi")
             KeyHint(keys: "⌘P", label: model.selectedItem?.isPinned == true ? "Bỏ ghim" : "Ghim")
             KeyHint(keys: "⌘E", label: "Đặt tên")
-            KeyHint(keys: "⌘⌫", label: "Xoá")
+            KeyHint(keys: "⌘⇧E", label: "Sửa")
             Spacer()
             KeyHint(keys: "esc", label: "Đóng")
         }
@@ -176,6 +197,10 @@ struct HistoryPanelView: View {
             dimmed { TransformMenu(model: model) }
         case .pinEditor:
             dimmed { PinEditorView(model: model) }
+        case .merge:
+            dimmed { MergeMenu(model: model) }
+        case .editor:
+            dimmed { ContentEditorView(model: model) }
         }
     }
 

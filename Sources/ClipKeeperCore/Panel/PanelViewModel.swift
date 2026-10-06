@@ -15,6 +15,8 @@ public final class PanelViewModel {
         case none
         case transforms
         case pinEditor
+        case merge
+        case editor
     }
 
     public var query = "" { didSet { if query != oldValue { reload(resetSelection: true) } } }
@@ -30,12 +32,23 @@ public final class PanelViewModel {
     public var pinFolder = ""
     public private(set) var folders: [String] = []
 
+    /// Các mục được đánh dấu thêm (⇧↑↓, ⌘-click) để gộp; mục đang chọn luôn được tính.
+    public private(set) var markedIDs: Set<Int64> = []
+    public var mergeIndex = 0
+    public var editText = ""
+
+    /// App đang dùng trước khi mở panel (cho tab "App này").
+    public private(set) var frontmostBundleID: String?
+    public private(set) var frontmostAppName: String?
+
     /// Tăng khi cần focus lại ô tìm kiếm (mỗi lần mở panel).
     public private(set) var focusToken = 0
 
     @ObservationIgnored private let store: ClipStore
     @ObservationIgnored public var onPaste: (ClipItem, PasteMode) -> Void = { _, _ in }
     @ObservationIgnored public var onHistoryChanged: () -> Void = {}
+    /// Dán một đoạn text mới (kết quả gộp).
+    @ObservationIgnored public var onPasteText: (String) -> Void = { _ in }
     
     public init(store: ClipStore) {
         self.store = store
@@ -51,20 +64,22 @@ public final class PanelViewModel {
 
     // MARK: - Lifecycle
 
-    public func prepareForShow() {
+    public func prepareForShow(
+        frontmostBundleID: String? = nil, frontmostAppName: String? = nil, startOnAppTab: Bool = false
+    ) {
         overlay = .none
         errorMessage = nil
-        if query.isEmpty {
-            reload(resetSelection: true)
-        } else {
-            query = ""
-        }
+        self.frontmostBundleID = frontmostBundleID
+        self.frontmostAppName = frontmostAppName
+        filter = (startOnAppTab && frontmostBundleID != nil) ? .frontmostApp : .all
+        query = ""
+        reload(resetSelection: true)
         focusToken += 1
     }
 
     public func reload(resetSelection: Bool = false) {
         do {
-            items = try store.search(query, filter: filter)
+            items = try store.search(query, filter: filter, frontmostBundleID: frontmostBundleID)
             errorMessage = nil
         } catch {
             items = []
@@ -72,16 +87,53 @@ public final class PanelViewModel {
         }
         if resetSelection || selectedItem == nil {
             selectedID = items.first?.id
+            markedIDs = []
         }
+        let visible = Set(items.compactMap(\.id))
+        markedIDs = markedIDs.intersection(visible)
     }
 
     // MARK: - Navigation
 
     public func moveSelection(by delta: Int) {
         guard !items.isEmpty else { return }
-        let current = selectedIndex ?? 0
-        let next = min(max(current + delta, 0), items.count - 1)
-        selectedID = items[next].id
+        markedIDs = []
+        selectedID = items[clampedIndex(offset: delta)].id
+    }
+
+    /// ⇧↑ / ⇧↓: mở rộng vùng chọn.
+    public func extendSelection(by delta: Int) {
+        guard !items.isEmpty else { return }
+        if let current = selectedID { markedIDs.insert(current) }
+        let next = items[clampedIndex(offset: delta)]
+        selectedID = next.id
+        if let id = next.id { markedIDs.insert(id) }
+    }
+
+    /// ⌘-click: thêm/bỏ một mục khỏi vùng chọn.
+    public func toggleMark(id: Int64) {
+        if markedIDs.contains(id) {
+            markedIDs.remove(id)
+        } else {
+            markedIDs.insert(id)
+        }
+    }
+
+    /// Các mục đang chọn (theo thứ tự trong danh sách).
+    public var markedItems: [ClipItem] {
+        items.filter { item in
+            guard let id = item.id else { return false }
+            return id == selectedID || markedIDs.contains(id)
+        }
+    }
+
+    public func isMarked(_ item: ClipItem) -> Bool {
+        guard let id = item.id else { return false }
+        return markedIDs.contains(id) && id != selectedID
+    }
+
+    private func clampedIndex(offset: Int) -> Int {
+        min(max((selectedIndex ?? 0) + offset, 0), items.count - 1)
     }
 
     public func cycleFilter(by delta: Int) {
@@ -94,7 +146,9 @@ public final class PanelViewModel {
 
     public func pasteSelected(mode: PasteMode = .original) {
         guard let item = selectedItem else { return }
-        onPaste(item, mode)
+        // Ảnh/file không có "plain text" → dán bản gốc thay vì ghi chuỗi rỗng.
+        let textless = item.kind == .image || item.kind == .file
+        onPaste(item, textless && mode == .plainText ? .original : mode)
     }
 
     public func paste(at index: Int) {
@@ -126,6 +180,62 @@ public final class PanelViewModel {
         guard query.isEmpty else { return false }
         cycleFilter(by: delta)
         return true
+    }
+
+    // MARK: - Merge (⌘M)
+
+    private var mergeableItems: [ClipItem] {
+        markedItems.filter { $0.kind == .text || $0.kind == .richText || $0.kind == .url }
+    }
+
+    public func openMerge() {
+        guard mergeableItems.count >= 2 else {
+            errorMessage = "Chọn ít nhất 2 mục văn bản (⇧↑↓ hoặc ⌘-click) để gộp"
+            return
+        }
+        errorMessage = nil
+        mergeIndex = 0
+        overlay = .merge
+    }
+
+    public func moveMerge(by delta: Int) {
+        mergeIndex = min(max(mergeIndex + delta, 0), MergeSeparator.allCases.count - 1)
+    }
+
+    public func applySelectedMerge() {
+        apply(MergeSeparator.allCases[mergeIndex])
+    }
+
+    public func apply(_ separator: MergeSeparator) {
+        let parts = mergeableItems.map(\.plainText)
+        guard parts.count >= 2 else { return }
+        overlay = .none
+        markedIDs = []
+        onPasteText(separator.join(parts))
+    }
+
+    // MARK: - Editor (⌘⇧E)
+
+    public func openEditor() {
+        guard let item = selectedItem, [.text, .richText, .url].contains(item.kind) else { return }
+        editText = item.plainText
+        errorMessage = nil
+        overlay = .editor
+    }
+
+    public func saveEdit() {
+        guard let id = selectedItem?.id else { return }
+        do {
+            try store.updateContent(id: id, text: editText)
+            overlay = .none
+            errorMessage = nil
+            reload()
+            onHistoryChanged()
+        } catch ClipStoreError.emptyContent {
+            errorMessage = "Nội dung không được để trống"
+        } catch {
+            errorMessage = "Không lưu được: \(error.localizedDescription)"
+        }
     }
 
     // MARK: - Transforms (⌘K)

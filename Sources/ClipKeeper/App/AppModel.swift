@@ -18,6 +18,11 @@ final class AppModel {
     @ObservationIgnored let pasteService: PasteService
     let stackController: PasteStackController
     @ObservationIgnored private var watcher: ClipboardWatcher?
+    /// Đang chờ ⌘C của Split Copy — tạm không ghi lịch sử từ watcher.
+    @ObservationIgnored var isSplitting = false
+    /// changeCount của lần copy do Split Copy tạo ra (không lưu nguyên khối).
+    @ObservationIgnored var ignoredChangeCount: Int?
+    @ObservationIgnored private var cleanupTimer: Timer?
     @ObservationIgnored private var captureQueue: AsyncStream<(RawPasteboard, CaptureSettings)>.Continuation?
     @ObservationIgnored private let logger = Logger(subsystem: "com.clipkeeper", category: "app")
 
@@ -35,6 +40,7 @@ final class AppModel {
         stackController = PasteStackController(pasteService: pasteService)
         panelModel.onPaste = { [weak self] item, mode in self?.paste(item, mode: mode) }
         panelModel.onHistoryChanged = { [weak self] in self?.historyChanged() }
+        panelModel.onPasteText = { [weak self] text in self?.pasteNewText(text) }
     }
 
     /// `CLIPKEEPER_DATA_DIR` cho phép chạy với dữ liệu riêng (test UI không đụng lịch sử thật).
@@ -68,6 +74,7 @@ final class AppModel {
         self.watcher = watcher
         registerHotkeys()
         askForAccessibilityOnce()
+        startAutoCleanup()
         if CommandLine.arguments.contains("--show-panel") {
             Task { try? await Task.sleep(for: .milliseconds(500)); togglePanel() }
         }
@@ -91,6 +98,7 @@ final class AppModel {
         case .togglePanel: togglePanel()
         case .toggleStack: toggleStack()
         case .pasteNext: pasteNextInStack()
+        case .splitCopy: splitCopy()
         }
     }
 
@@ -118,6 +126,7 @@ final class AppModel {
     }
 
     private func enqueue(_ raw: RawPasteboard) {
+        guard !isSplitting, raw.changeCount != ignoredChangeCount else { return }
         captureQueue?.yield((raw, prefs.captureSettings))
     }
 
@@ -132,6 +141,28 @@ final class AppModel {
         if panel.isVisible { panelModel.reload() }
     }
 
+    // MARK: - Tự dọn theo thời gian
+
+    static let cleanupInterval: TimeInterval = 3_600
+
+    private func startAutoCleanup() {
+        runAutoCleanup()
+        let timer = Timer(timeInterval: Self.cleanupInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.runAutoCleanup() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        cleanupTimer = timer
+    }
+
+    func runAutoCleanup() {
+        guard let cutoff = prefs.autoDeleteCutoff() else { return }
+        do {
+            if try store.pruneOlderThan(cutoff) > 0 { historyChanged() }
+        } catch {
+            logger.error("Tự dọn lỗi: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     func applyHistoryLimit() {
         store.historyLimit = prefs.historyLimit
         do { try store.prune() } catch { logger.error("Prune lỗi: \(error.localizedDescription, privacy: .public)") }
@@ -141,7 +172,22 @@ final class AppModel {
     // MARK: - Actions (được nối ở các phần sau)
 
     func togglePanel() {
-        panel.toggle()
+        if panel.isVisible {
+            panel.hide()
+        } else {
+            panel.show(frontmost: NSWorkspace.shared.frontmostApplication, startOnAppTab: prefs.openOnAppTab)
+        }
+    }
+
+    /// Lưu đoạn text mới (kết quả gộp) vào lịch sử rồi dán.
+    func pasteNewText(_ text: String) {
+        do {
+            let item = try store.insert(CapturePolicy.textClip(text))
+            paste(item, mode: .original)
+        } catch {
+            panel.hide()
+            ToastCenter.shared.show("Không lưu được mục gộp: \(error.localizedDescription)", symbol: "exclamationmark.triangle.fill")
+        }
     }
 
     // MARK: - Paste

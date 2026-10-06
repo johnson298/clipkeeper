@@ -27,6 +27,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         static let p: UInt16 = 35
         static let e: UInt16 = 14
         static let k: UInt16 = 40
+        static let m: UInt16 = 46
         /// Phím số 1…9 hàng trên.
         static let digits: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
     }
@@ -54,12 +55,13 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     var isVisible: Bool { panel.isVisible }
 
-    func toggle() {
-        isVisible ? hide() : show()
-    }
-
-    func show() {
-        model.prepareForShow()
+    /// Mở panel; `frontmost` là app đang dùng (panel non-activating nên nó vẫn đứng trước).
+    func show(frontmost: NSRunningApplication?, startOnAppTab: Bool) {
+        model.prepareForShow(
+            frontmostBundleID: frontmost?.bundleIdentifier,
+            frontmostAppName: frontmost?.localizedName,
+            startOnAppTab: startOnAppTab
+        )
         position()
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
@@ -112,6 +114,15 @@ final class PanelController: NSObject, NSWindowDelegate {
             return false
         case .transforms:
             return handleTransformKeys(event)
+        case .merge:
+            return handleMergeKeys(event)
+        case .editor:
+            if event.keyCode == Key.escape { model.closeOverlay(); return true }
+            if flags.contains(.command), event.keyCode == Key.returnKey || event.keyCode == Key.enter {
+                model.saveEdit()
+                return true
+            }
+            return false
         case .none:
             break
         }
@@ -119,9 +130,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         if flags.contains(.command) {
             return handleCommand(event)
         }
+        let shift = flags.contains(.shift)
         switch event.keyCode {
-        case Key.down: model.moveSelection(by: 1)
-        case Key.up: model.moveSelection(by: -1)
+        case Key.down: shift ? model.extendSelection(by: 1) : model.moveSelection(by: 1)
+        case Key.up: shift ? model.extendSelection(by: -1) : model.moveSelection(by: -1)
         case Key.returnKey, Key.enter:
             model.pasteSelected(mode: flags.contains(.shift) ? .plainText : .original)
         case Key.escape:
@@ -137,13 +149,26 @@ final class PanelController: NSObject, NSWindowDelegate {
             model.paste(at: index)
             return true
         }
+        let shift = event.modifierFlags.contains(.shift)
         switch event.keyCode {
         case Key.p: model.togglePin()
-        case Key.e: model.openPinEditor()
+        case Key.e: shift ? model.openEditor() : model.openPinEditor()
+        case Key.m: model.openMerge()
         case Key.k: model.openTransforms()
         case Key.delete: return model.handleDeleteShortcut()
         case Key.left: return model.handleFilterShortcut(by: -1)
         case Key.right: return model.handleFilterShortcut(by: 1)
+        default: return false
+        }
+        return true
+    }
+
+    private func handleMergeKeys(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case Key.escape: model.closeOverlay()
+        case Key.down: model.moveMerge(by: 1)
+        case Key.up: model.moveMerge(by: -1)
+        case Key.returnKey, Key.enter: model.applySelectedMerge()
         default: return false
         }
         return true

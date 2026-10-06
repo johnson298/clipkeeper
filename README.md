@@ -12,17 +12,22 @@ thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sy
 - **Biến đổi văn bản** — ⌘K: plain text, trim, xoá dòng trống, gộp 1 dòng, HOA/thường/Title/đầu câu,
   bỏ dấu tiếng Việt, URL encode/decode, format JSON.
 - **Paste Stack** — ⌃⇧⌘V bật; copy nhiều thứ liên tiếp rồi ⌘V, ⌘V, ⌘V để dán lần lượt (FIFO/LIFO). HUD góc phải-dưới.
+- **Split Copy** — bôi đen đoạn nhiều dòng, ⌃⇧⌘C: mỗi dòng thành một mục (vào Paste Stack nếu đang bật → điền form).
+- **Gộp (Merge)** — ⇧↑↓ hoặc ⌘-click chọn nhiều mục, ⌘M gộp với xuống dòng / dấu phẩy / khoảng trắng / tab rồi dán.
+- **Sửa nội dung** — ⌘⇧E sửa text/link đã lưu (trùng mục khác thì tự gộp).
+- **Tab "App này"** — lịch sử chỉ của app đang dùng; có thể đặt làm tab mặc định.
 - **Ảnh & file** — lưu ảnh chụp màn hình/ảnh copy (PNG riêng), file copy từ Finder.
 - **Riêng tư** — bỏ qua nội dung đánh dấu concealed/transient (1Password, Bitwarden, Keychain…),
   danh sách app bị chặn, tạm dừng ghi.
-- Giữ tối đa 1.000 mục chưa ghim (đổi trong Cài đặt), text > 1 MB bị cắt, ảnh > 20 MB bỏ qua.
+- Giữ tối đa 1.000 mục chưa ghim, tuỳ chọn tự xoá mục cũ hơn 7/30/90 ngày (hỏi xác nhận trước khi xoá).
+  Text > 1 MB bị cắt, ảnh > 20 MB bỏ qua.
 
 ## Chạy
 
 ```bash
 ./build.sh --install --open   # build + cài vào /Applications + mở (khuyên dùng)
 ./build.sh --open             # build + mở từ thư mục dự án
-swift test                    # 100 unit test cho ClipKeeperCore
+swift test                    # 125 unit test cho ClipKeeperCore
 ```
 
 App ký bằng chứng chỉ **Apple Development** trên máy (nếu có) nên quyền Accessibility không mất sau mỗi lần build.
@@ -42,10 +47,14 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 | ⇧⌘V | Mở/đóng panel lịch sử |
 | ⌃⇧⌘V | Bật/tắt Paste Stack |
 | ⌥⌘V | Paste mục kế tiếp trong Stack (dự phòng) |
+| ⌃⇧⌘C | Split Copy (không dùng ⌘⇧C để khỏi chiếm phím Inspect của Chrome/Brave) |
 
 | Trong panel | |
 |---|---|
 | ↑ ↓ | Chọn |
+| ⇧↑ ⇧↓ / ⌘-click | Chọn nhiều |
+| ⌘M | Gộp các mục đã chọn |
+| ⌘⇧E | Sửa nội dung (⌘↩ lưu) |
 | ↩ / ⇧↩ | Paste / paste plain text |
 | ⌘1…9 | Paste mục thứ N |
 | ⌘K | Biến đổi văn bản |
@@ -79,6 +88,11 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] ⌃⇧⌘V, copy A, B, C → ⌘V ×3 ra A, B, C; stack tự tắt; HUD biến mất.
 - [ ] Copy mật khẩu từ 1Password/Passwords → không xuất hiện trong lịch sử.
 - [ ] Cài đặt → đổi phím mở panel → phím mới hoạt động, phím cũ hết tác dụng.
+- [ ] Bôi đen 3 dòng trong Notes, ⌃⇧⌘C → toast "Đã tách 3 dòng"; bật Stack trước thì ⌘V ×3 ra từng dòng.
+- [ ] ⇧↓ chọn 3 mục, ⌘M → "Dấu phẩy" → dán ra "a, b, c".
+- [ ] ⌘⇧E sửa một mục, ⌘↩ lưu → nội dung mới, tìm được theo nội dung mới.
+- [ ] Đang ở VS Code mở panel → tab "Visual Studio Code" chỉ có đồ copy từ VS Code.
+- [ ] Cài đặt → "Xoá mục cũ hơn 7 ngày" → hỏi xác nhận nếu có mục quá hạn.
 
 ## Cấu trúc
 

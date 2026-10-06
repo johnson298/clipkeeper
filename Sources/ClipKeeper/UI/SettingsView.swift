@@ -30,6 +30,7 @@ private struct GeneralSettings: View {
     @Bindable var prefs: Preferences
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var launchError: String?
+    @State private var pendingChange: PendingChange?
 
     var body: some View {
         Form {
@@ -41,17 +42,24 @@ private struct GeneralSettings: View {
                 }
             }
             Section("Lịch sử") {
-                Picker("Giữ tối đa", selection: $prefs.historyLimit) {
+                Picker("Giữ tối đa", selection: historyLimitBinding) {
                     ForEach(Preferences.historyLimitOptions, id: \.self) { value in
                         Text("\(value.formatted()) mục").tag(value)
                     }
                 }
-                .onChange(of: prefs.historyLimit) { model.applyHistoryLimit() }
-                Text("Mục đã ghim luôn được giữ, không tính vào giới hạn.")
+                Picker("Xoá mục cũ hơn", selection: autoDeleteBinding) {
+                    ForEach(Preferences.autoDeleteOptions, id: \.self) { days in
+                        Text(days == 0 ? "Không bao giờ" : "\(days) ngày").tag(days)
+                    }
+                }
+                Text("Mục đã ghim luôn được giữ, không tính vào giới hạn và không bị tự xoá.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Mở thư mục dữ liệu") {
                     NSWorkspace.shared.open(AppModel.supportDirectory)
                 }
+            }
+            Section("Panel") {
+                Toggle("Mở panel ở tab “App này” (lịch sử của app đang dùng)", isOn: $prefs.openOnAppTab)
             }
             Section("Paste") {
                 Toggle("Luôn paste dạng plain text (bỏ định dạng)", isOn: $prefs.alwaysPlainText)
@@ -63,6 +71,61 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+        .confirmationDialog(
+            pendingChange?.message ?? "",
+            isPresented: Binding(get: { pendingChange != nil }, set: { if !$0 { pendingChange = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Xoá", role: .destructive) { pendingChange?.apply() ; pendingChange = nil }
+            Button("Huỷ", role: .cancel) { pendingChange = nil }
+        } message: {
+            Text("Không thể hoàn tác. Mục đã ghim không bị ảnh hưởng.")
+        }
+    }
+
+    /// Thay đổi cần xác nhận vì sẽ xoá dữ liệu.
+    private struct PendingChange {
+        let message: String
+        let apply: () -> Void
+    }
+
+    /// Hạ giới hạn mà sẽ xoá bớt mục → hỏi trước.
+    private var historyLimitBinding: Binding<Int> {
+        Binding(
+            get: { prefs.historyLimit },
+            set: { newValue in
+                let apply = {
+                    prefs.historyLimit = newValue
+                    model.applyHistoryLimit()
+                }
+                let excess = ((try? model.store.unpinnedCount()) ?? 0) - newValue
+                if excess > 0 {
+                    pendingChange = PendingChange(message: "Xoá \(excess.formatted()) mục cũ nhất để còn \(newValue.formatted()) mục?", apply: apply)
+                } else {
+                    apply()
+                }
+            }
+        )
+    }
+
+    /// Bật/siết tự xoá mà có mục quá hạn → hỏi trước.
+    private var autoDeleteBinding: Binding<Int> {
+        Binding(
+            get: { prefs.autoDeleteDays },
+            set: { newValue in
+                let apply = {
+                    prefs.autoDeleteDays = newValue
+                    model.runAutoCleanup()
+                }
+                let cutoff = newValue > 0 ? Date().addingTimeInterval(-Double(newValue) * 86_400) : nil
+                let stale = cutoff.flatMap { try? model.store.countOlderThan($0) } ?? 0
+                if stale > 0 {
+                    pendingChange = PendingChange(message: "Xoá ngay \(stale.formatted()) mục cũ hơn \(newValue) ngày?", apply: apply)
+                } else {
+                    apply()
+                }
+            }
+        )
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {

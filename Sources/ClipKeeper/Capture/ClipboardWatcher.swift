@@ -42,6 +42,7 @@ final class ClipboardWatcher {
 
 /// Dữ liệu thô đọc nhanh trên main thread; phần chuyển ảnh TIFF → PNG làm ở background.
 struct RawPasteboard: Sendable {
+    var changeCount: Int
     var types: Set<String>
     var string: String?
     var rtf: Data?
@@ -59,6 +60,7 @@ struct RawPasteboard: Sendable {
         let hasFiles = !fileURLs.isEmpty
         let front = NSWorkspace.shared.frontmostApplication
         return RawPasteboard(
+            changeCount: pb.changeCount,
             types: types,
             string: pb.string(forType: .string),
             rtf: pb.data(forType: .rtf),

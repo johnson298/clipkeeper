@@ -257,6 +257,88 @@ struct ClipStoreTests {
         #expect(try store.search("", filter: .all).count == 1)
     }
 
+    // MARK: - Sửa nội dung
+
+    @Test func updateContentChangesTextAndSearch() throws {
+        let a = try store.insert(textClip("cũ"), now: date(0))
+        let updated = try store.updateContent(id: a.id!, text: "nội dung mới")
+        #expect(updated.plainText == "nội dung mới")
+        #expect(updated.id == a.id)
+        #expect(try store.search("noi dung moi", filter: .all).map(\.id) == [a.id])
+        #expect(try store.search("cu", filter: .all).isEmpty)
+    }
+
+    @Test func updateContentRecomputesHashForDedupe() throws {
+        let a = try store.insert(textClip("cũ"), now: date(0))
+        try store.updateContent(id: a.id!, text: "mới")
+        let again = try store.insert(CapturePolicy.textClip("mới"), now: date(1))
+        #expect(again.id == a.id)
+        #expect(try store.search("", filter: .all).count == 1)
+    }
+
+    @Test func updateContentDetectsURLAndDropsRichData() throws {
+        let rich = CapturedClip(kind: .richText, plainText: "x", richData: Data([1]), richType: "public.rtf", contentHash: "r")
+        let a = try store.insert(rich, now: date(0))
+        let updated = try store.updateContent(id: a.id!, text: "https://topid.vn")
+        #expect(updated.kind == .url)
+        #expect(updated.richData == nil)
+        #expect(updated.richType == nil)
+    }
+
+    @Test func updateContentMergesWithExistingDuplicate() throws {
+        let dup = try store.insert(CapturePolicy.textClip("trùng"), now: date(0))
+        try store.updatePin(id: dup.id!, title: "Ghim cũ", folder: "F")
+        let a = try store.insert(textClip("khác"), now: date(1))
+        let updated = try store.updateContent(id: a.id!, text: "trùng")
+        #expect(updated.id == a.id)
+        #expect(updated.isPinned)
+        #expect(updated.title == "Ghim cũ")
+        #expect(updated.folder == "F")
+        #expect(try store.item(id: dup.id!) == nil)
+        #expect(try store.search("", filter: .all).count == 1)
+    }
+
+    @Test func updateContentRejectsImagesAndBlankText() throws {
+        let img = try store.insert(imageClip(1), now: date(0))
+        #expect(throws: ClipStoreError.notEditable) { try store.updateContent(id: img.id!, text: "x") }
+        let a = try store.insert(textClip("a"), now: date(1))
+        #expect(throws: ClipStoreError.emptyContent) { try store.updateContent(id: a.id!, text: "  \n ") }
+        #expect(throws: ClipStoreError.notFound) { try store.updateContent(id: 9_999, text: "x") }
+    }
+
+    // MARK: - Dọn theo thời gian
+
+    @Test func pruneOlderThanKeepsPinnedAndRecent() throws {
+        let old = try store.insert(imageClip(1), now: date(0))
+        let oldPinned = try store.insert(textClip("ghim"), now: date(0))
+        try store.setPinned(id: oldPinned.id!, true)
+        try store.insert(textClip("mới"), now: date(100))
+        #expect(try store.countOlderThan(date(50)) == 1)
+        let removed = try store.pruneOlderThan(date(50))
+        #expect(removed == 1)
+        #expect(try store.item(id: old.id!) == nil)
+        #expect(!FileManager.default.fileExists(atPath: images.url(for: old.imagePath!).path))
+        #expect(try store.search("", filter: .all).count == 2)
+    }
+
+    @Test func unpinnedCountIgnoresPinned() throws {
+        let a = try store.insert(textClip("a"), now: date(0))
+        try store.insert(textClip("b"), now: date(1))
+        try store.setPinned(id: a.id!, true)
+        #expect(try store.unpinnedCount() == 1)
+    }
+
+    // MARK: - Theo app
+
+    @Test func frontmostAppFilterMatchesSourceBundle() throws {
+        try store.insert(CapturePolicy.textClip("từ code", sourceBundleID: "com.microsoft.VSCode"), now: date(0))
+        try store.insert(CapturePolicy.textClip("từ chrome", sourceBundleID: "com.google.Chrome"), now: date(1))
+        let items = try store.search("", filter: .frontmostApp, frontmostBundleID: "com.microsoft.VSCode")
+        #expect(items.map(\.plainText) == ["từ code"])
+        #expect(try store.search("chrome", filter: .frontmostApp, frontmostBundleID: "com.microsoft.VSCode").isEmpty)
+        #expect(try store.search("", filter: .frontmostApp, frontmostBundleID: nil).isEmpty)
+    }
+
     @Test func healthyDatabaseIsNotRecovered() throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("clips.sqlite")

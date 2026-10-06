@@ -116,6 +116,16 @@ public enum CapturePolicy {
         return .capture(make(s, kind: .text, text: text, hashSource: textHash))
     }
 
+    /// Tạo mục từ text do app tự sinh (tách dòng, gộp, sửa) — cùng cách băm như khi copy.
+    public static func textClip(_ text: String, sourceBundleID: String? = nil, sourceAppName: String? = nil) -> CapturedClip {
+        let snapshot = PasteboardSnapshot(types: [], sourceBundleID: sourceBundleID, sourceAppName: sourceAppName)
+        if isWebURL(text) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return make(snapshot, kind: .url, text: trimmed, hashSource: Data(trimmed.utf8))
+        }
+        return make(snapshot, kind: .text, text: text, hashSource: Data(text.utf8))
+    }
+
     // MARK: - Helpers
 
     private static func fileClip(_ s: PasteboardSnapshot) -> CapturedClip {
