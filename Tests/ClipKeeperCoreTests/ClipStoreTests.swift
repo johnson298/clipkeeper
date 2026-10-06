@@ -298,6 +298,14 @@ struct ClipStoreTests {
         #expect(try store.search("", filter: .all).count == 1)
     }
 
+    @Test func updateContentWithSameTextKeepsRichData() throws {
+        let rich = CapturedClip(kind: .richText, plainText: "x", richData: Data([1]), richType: "public.rtf", contentHash: "r")
+        let a = try store.insert(rich, now: date(0))
+        let updated = try store.updateContent(id: a.id!, text: "x")
+        #expect(updated.kind == .richText)
+        #expect(updated.richData == Data([1]))
+    }
+
     @Test func updateContentRejectsImagesAndBlankText() throws {
         let img = try store.insert(imageClip(1), now: date(0))
         #expect(throws: ClipStoreError.notEditable) { try store.updateContent(id: img.id!, text: "x") }
@@ -336,6 +344,7 @@ struct ClipStoreTests {
         let items = try store.search("", filter: .frontmostApp, frontmostBundleID: "com.microsoft.VSCode")
         #expect(items.map(\.plainText) == ["từ code"])
         #expect(try store.search("chrome", filter: .frontmostApp, frontmostBundleID: "com.microsoft.VSCode").isEmpty)
+        try store.insert(CapturePolicy.textClip("không nguồn"), now: date(2))
         #expect(try store.search("", filter: .frontmostApp, frontmostBundleID: nil).isEmpty)
     }
 

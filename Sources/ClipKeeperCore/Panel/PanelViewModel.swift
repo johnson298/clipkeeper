@@ -36,6 +36,8 @@ public final class PanelViewModel {
     public private(set) var markedIDs: Set<Int64> = []
     public var mergeIndex = 0
     public var editText = ""
+    /// Mục đang được sửa — cố định khi mở editor, không theo selection.
+    public private(set) var editingID: Int64?
 
     /// App đang dùng trước khi mở panel (cho tab "App này").
     public private(set) var frontmostBundleID: String?
@@ -219,20 +221,29 @@ public final class PanelViewModel {
     public func openEditor() {
         guard let item = selectedItem, [.text, .richText, .url].contains(item.kind) else { return }
         editText = item.plainText
+        editingID = item.id
         errorMessage = nil
         overlay = .editor
     }
 
+    public var editingItem: ClipItem? {
+        items.first { $0.id == editingID }
+    }
+
     public func saveEdit() {
-        guard let id = selectedItem?.id else { return }
+        guard let id = editingID else { return }
         do {
             try store.updateContent(id: id, text: editText)
             overlay = .none
             errorMessage = nil
+            editingID = nil
             reload()
+            selectedID = id
             onHistoryChanged()
         } catch ClipStoreError.emptyContent {
             errorMessage = "Nội dung không được để trống"
+        } catch ClipStoreError.notFound {
+            errorMessage = "Mục này không còn tồn tại"
         } catch {
             errorMessage = "Không lưu được: \(error.localizedDescription)"
         }

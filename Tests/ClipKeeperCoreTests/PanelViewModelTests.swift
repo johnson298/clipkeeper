@@ -235,6 +235,27 @@ struct PanelViewModelTests {
         #expect(model.selectedItem?.plainText == "ba đã sửa")
     }
 
+    @Test func editorSavesToItemOpenedEvenIfSelectionMoves() throws {
+        model.openEditor() // "ba"
+        let editedID = model.selectedID
+        model.moveSelection(by: 1)
+        model.editText = "ba mới"
+        model.saveEdit()
+        #expect(try store.item(id: editedID!)?.plainText == "ba mới")
+        #expect(model.items.contains { $0.plainText == "hai" })
+    }
+
+    @Test func editorReportsDeletedItem() throws {
+        model.openEditor()
+        try store.delete(id: model.selectedID!)
+        model.reload()
+        model.editText = "x"
+        model.saveEdit()
+        #expect(model.overlay == .editor)
+        #expect(model.errorMessage == "Mục này không còn tồn tại")
+        #expect(!model.items.contains { $0.plainText == "x" })
+    }
+
     @Test func editorUnavailableForImages() {
         model.moveSelection(by: 3)
         model.openEditor()

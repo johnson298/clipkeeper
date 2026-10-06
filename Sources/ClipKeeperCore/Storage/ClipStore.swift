@@ -162,6 +162,8 @@ public final class ClipStore: @unchecked Sendable {
         let (item, removedImage) = try db.write { db -> (ClipItem, String?) in
             guard var item = try ClipItem.fetchOne(db, key: id) else { throw ClipStoreError.notFound }
             guard [.text, .richText, .url].contains(item.kind) else { throw ClipStoreError.notEditable }
+            // Không đổi chữ → giữ nguyên (không làm mất định dạng của mục rich text).
+            if text == item.plainText { return (item, nil) }
             var removedImage: String?
             if let duplicate = try ClipItem
                 .filter(Column("contentHash") == clip.contentHash && Column("id") != id)
@@ -278,6 +280,7 @@ public final class ClipStore: @unchecked Sendable {
         case .all:
             return request.order(recent)
         case .frontmostApp:
+            guard let frontmostBundleID else { return request.none() }
             return request.filter(Column("sourceBundleID") == frontmostBundleID).order(recent)
         case .text:
             return request.filter([ClipKind.text.rawValue, ClipKind.richText.rawValue].contains(Column("kind")))

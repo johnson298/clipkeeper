@@ -169,7 +169,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case Key.down: model.moveMerge(by: 1)
         case Key.up: model.moveMerge(by: -1)
         case Key.returnKey, Key.enter: model.applySelectedMerge()
-        default: return false
+        default: break // overlay dạng modal: nuốt phím để không gõ vào ô tìm (làm mất vùng chọn)
         }
         return true
     }

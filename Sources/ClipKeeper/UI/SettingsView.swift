@@ -74,11 +74,12 @@ private struct GeneralSettings: View {
         .confirmationDialog(
             pendingChange?.message ?? "",
             isPresented: Binding(get: { pendingChange != nil }, set: { if !$0 { pendingChange = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Xoá", role: .destructive) { pendingChange?.apply() ; pendingChange = nil }
-            Button("Huỷ", role: .cancel) { pendingChange = nil }
-        } message: {
+            titleVisibility: .visible,
+            presenting: pendingChange
+        ) { change in
+            Button("Xoá", role: .destructive) { change.apply() }
+            Button("Huỷ", role: .cancel) {}
+        } message: { _ in
             Text("Không thể hoàn tác. Mục đã ghim không bị ảnh hưởng.")
         }
     }

@@ -22,6 +22,11 @@ struct ContentEditorView: View {
                 Text("\(model.editText.count.formatted()) ký tự")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.tertiary)
+                if model.editingItem?.kind == .richText {
+                    Text("· Lưu thay đổi sẽ bỏ định dạng gốc")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.orange)
+                }
                 Spacer()
                 Button("Huỷ") { model.closeOverlay() }
                 Button("Lưu  ⌘↩") { model.saveEdit() }

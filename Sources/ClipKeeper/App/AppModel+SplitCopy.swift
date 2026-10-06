@@ -5,8 +5,11 @@ import ClipKeeperCore
 extension AppModel {
     static let splitCopyTimeout: Duration = .milliseconds(600)
     private static let splitPollInterval: Duration = .milliseconds(20)
+    /// Một số app (Chromium, Electron) đổi clipboard 2 lần cho một lần copy — chờ yên rồi mới đọc.
+    private static let splitSettleTime: Duration = .milliseconds(80)
 
     func splitCopy() {
+        guard !isSplitting else { return }
         guard PasteService.isTrusted else {
             ToastCenter.shared.show(
                 "Split Copy cần quyền Accessibility để gửi ⌘C.",
@@ -36,13 +39,19 @@ extension AppModel {
         }
     }
 
+    /// Đợi clipboard đổi so với `count`, rồi đợi thêm tới khi không đổi nữa trong `splitSettleTime`.
     private func waitForChange(of pasteboard: NSPasteboard, from count: Int) async -> Bool {
         let deadline = ContinuousClock.now + Self.splitCopyTimeout
-        while ContinuousClock.now < deadline {
-            if pasteboard.changeCount != count { return true }
+        while ContinuousClock.now < deadline, pasteboard.changeCount == count {
             try? await Task.sleep(for: Self.splitPollInterval)
         }
-        return pasteboard.changeCount != count
+        guard pasteboard.changeCount != count else { return false }
+        var settled = pasteboard.changeCount
+        while true {
+            try? await Task.sleep(for: Self.splitSettleTime)
+            if pasteboard.changeCount == settled { return true }
+            settled = pasteboard.changeCount
+        }
     }
 
     private func storeSplitLines(_ lines: [String], source: NSRunningApplication?) async {
