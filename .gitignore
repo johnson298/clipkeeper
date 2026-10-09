@@ -6,3 +6,4 @@ ClipKeeper.app/
 *.xcodeproj/
 .swiftpm/
 .superpowers/
+dist/

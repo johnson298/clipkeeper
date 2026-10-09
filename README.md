@@ -103,3 +103,11 @@ Sources/ClipKeeper/       AppKit/SwiftUI: App (menu bar, AppModel, prefs), Captu
                           Hotkey (Carbon), Paste (PasteService, Paste Stack), UI (panel, HUD, toast, settings)
 docs/superpowers/         spec + implementation plan
 ```
+
+## Phát hành
+
+```bash
+./build.sh --release   # → dist/<App>-<version>.zip (+ .sha256) để đăng lên GitHub Releases
+```
+
+Phiên bản lấy từ `CFBundleShortVersionString` trong `Resources/Info.plist`. Giấy phép: [MIT](LICENSE).

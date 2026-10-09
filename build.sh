@@ -5,6 +5,7 @@
 #   ./build.sh           # build + đóng gói vào ./ClipKeeper.app
 #   ./build.sh --open    # build + đóng gói + mở app
 #   ./build.sh --install # build + đóng gói + chép vào /Applications
+#   ./build.sh --release # build + đóng gói + nén dist/<App>-<version>.zip để đăng GitHub Releases
 #
 set -euo pipefail
 
@@ -17,10 +18,12 @@ BIN_PATH=".build/${BUILD_CONFIG}/${APP_NAME}"
 
 OPEN=false
 INSTALL=false
+RELEASE=false
 for arg in "$@"; do
   case "$arg" in
     --open) OPEN=true ;;
     --install) INSTALL=true ;;
+    --release) RELEASE=true ;;
   esac
 done
 
@@ -89,6 +92,18 @@ fi
 touch "${APP}"
 
 echo "==> Xong: $(pwd)/${APP}"
+
+if [[ "${RELEASE}" == true ]]; then
+  VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "${APP}/Contents/Info.plist")"
+  ZIP="dist/${APP_NAME}-${VERSION}.zip"
+  echo "==> Đóng gói bản phát hành ${ZIP}…"
+  mkdir -p dist
+  rm -f "${ZIP}"
+  # ditto giữ nguyên chữ ký, quyền và metadata của .app (zip thường làm hỏng chữ ký).
+  ditto -c -k --keepParent "${APP}" "${ZIP}"
+  shasum -a 256 "${ZIP}" | tee "${ZIP}.sha256"
+  echo "   Tải ${ZIP} lên GitHub Releases (tag v${VERSION})."
+fi
 
 if [[ "${INSTALL}" == true ]]; then
   echo "==> Chép vào /Applications…"
