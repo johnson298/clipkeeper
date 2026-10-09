@@ -44,10 +44,13 @@ final class AppModel {
     }
 
     /// `CLIPKEEPER_DATA_DIR` cho phép chạy với dữ liệu riêng (test UI không đụng lịch sử thật).
+    /// Chỉ bản debug mới đọc biến này — bản release luôn dùng thư mục thật, tránh vô tình chạy trên dữ liệu test.
     static var supportDirectory: URL {
+        #if DEBUG
         if let custom = ProcessInfo.processInfo.environment["CLIPKEEPER_DATA_DIR"], !custom.isEmpty {
             return URL(fileURLWithPath: custom, isDirectory: true)
         }
+        #endif
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ClipKeeper", isDirectory: true)
     }
@@ -75,9 +78,11 @@ final class AppModel {
         registerHotkeys()
         askForAccessibilityOnce()
         startAutoCleanup()
+        #if DEBUG
         if CommandLine.arguments.contains("--show-panel") {
             Task { try? await Task.sleep(for: .milliseconds(500)); togglePanel() }
         }
+        #endif
         if let storageWarning { showAlert(title: "ClipKeeper", message: storageWarning) }
     }
 

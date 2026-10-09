@@ -70,7 +70,7 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 `~/Library/Application Support/ClipKeeper/` — `clips.sqlite` (SQLite + FTS5) và `Images/`.
 DB hỏng → tự đổi tên thành `clips.sqlite.corrupt-<timestamp>` và tạo mới.
 
-Test UI với dữ liệu riêng (không đụng lịch sử thật):
+Test UI với dữ liệu riêng (không đụng lịch sử thật) — chỉ có tác dụng ở bản debug, bản release luôn dùng thư mục thật:
 
 ```bash
 CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
