@@ -332,4 +332,27 @@ struct PanelViewModelTests {
         model.filter = .pinned
         #expect(model.items.map(\.plainText) == ["ba"])
     }
+
+    @Test func imageMergeOffersLayouts() throws {
+        try store.insert(
+            CapturedClip(kind: .image, plainText: "", png: Data([2]), contentHash: "img2"),
+            now: Date(timeIntervalSince1970: 800)
+        )
+        model.prepareForShow()
+        model.filter = .image
+        model.extendSelection(by: 1)
+        #expect(model.isImageMerge)
+        model.openMerge()
+        #expect(model.overlay == .merge)
+        model.moveMerge(by: 5)
+        #expect(model.mergeIndex == CombineLayout.allCases.count - 1)
+        model.mergeIndex = 1
+        var received: ([ClipItem], CombineLayout)?
+        model.onCombineImages = { received = ($0, $1) }
+        model.applySelectedMerge()
+        #expect(received?.0.count == 2)
+        #expect(received?.1 == .vertical)
+        #expect(model.overlay == .none)
+        #expect(model.markedItems.count == 1)
+    }
 }

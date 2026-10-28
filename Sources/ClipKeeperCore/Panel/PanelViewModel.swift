@@ -53,7 +53,9 @@ public final class PanelViewModel {
     @ObservationIgnored public var onHistoryChanged: () -> Void = {}
     /// Dán một đoạn text mới (kết quả gộp).
     @ObservationIgnored public var onPasteText: (String) -> Void = { _ in }
-    
+    /// Ghép các ảnh đã chọn theo bố cục rồi dán (nối ở Task 5).
+    @ObservationIgnored public var onCombineImages: ([ClipItem], CombineLayout) -> Void = { _, _ in }
+
     public init(store: ClipStore) {
         self.store = store
     }
@@ -198,9 +200,20 @@ public final class PanelViewModel {
         markedItems.filter { $0.kind == .text || $0.kind == .richText || $0.kind == .url }
     }
 
+    /// Mọi mục đang chọn đều là ảnh và có ít nhất 2.
+    public var isImageMerge: Bool {
+        let marked = markedItems
+        return marked.count >= 2 && marked.allSatisfy { $0.kind == .image }
+    }
+
+    /// Số lựa chọn trong overlay gộp (bố cục ảnh hoặc ký tự nối).
+    private var mergeOptionCount: Int {
+        isImageMerge ? CombineLayout.allCases.count : MergeSeparator.allCases.count
+    }
+
     public func openMerge() {
-        guard mergeableItems.count >= 2 else {
-            errorMessage = "Chọn ít nhất 2 mục văn bản (⇧↑↓ hoặc ⌘-click) để gộp"
+        guard isImageMerge || mergeableItems.count >= 2 else {
+            errorMessage = "Chọn ít nhất 2 mục văn bản hoặc 2 ảnh (⇧↑↓ hoặc ⌘-click) để gộp"
             return
         }
         errorMessage = nil
@@ -209,11 +222,15 @@ public final class PanelViewModel {
     }
 
     public func moveMerge(by delta: Int) {
-        mergeIndex = min(max(mergeIndex + delta, 0), MergeSeparator.allCases.count - 1)
+        mergeIndex = min(max(mergeIndex + delta, 0), mergeOptionCount - 1)
     }
 
     public func applySelectedMerge() {
-        apply(MergeSeparator.allCases[mergeIndex])
+        if isImageMerge {
+            apply(CombineLayout.allCases[min(mergeIndex, CombineLayout.allCases.count - 1)])
+        } else {
+            apply(MergeSeparator.allCases[min(mergeIndex, MergeSeparator.allCases.count - 1)])
+        }
     }
 
     public func apply(_ separator: MergeSeparator) {
@@ -222,6 +239,15 @@ public final class PanelViewModel {
         overlay = .none
         markedIDs = []
         onPasteText(separator.join(parts))
+    }
+
+    /// Đóng overlay, xoá đánh dấu rồi giao các ảnh cho `onCombineImages`.
+    public func apply(_ layout: CombineLayout) {
+        let images = markedItems.filter { $0.kind == .image }
+        guard images.count >= 2 else { return }
+        overlay = .none
+        markedIDs = []
+        onCombineImages(images, layout)
     }
 
     // MARK: - Editor (⌘⇧E)

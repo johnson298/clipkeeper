@@ -7,19 +7,27 @@ struct MergeMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Label("Gộp \(model.markedItems.count) mục", systemImage: "rectangle.stack.badge.plus")
+            Label(model.isImageMerge ? "Ghép \(model.markedItems.count) ảnh" : "Gộp \(model.markedItems.count) mục",
+                  systemImage: "rectangle.stack.badge.plus")
                 .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(Theme.accent)
                 .padding(12)
             Divider()
             VStack(spacing: 1) {
-                ForEach(Array(MergeSeparator.allCases.enumerated()), id: \.element) { index, separator in
-                    row(separator, selected: index == model.mergeIndex)
-                        .onTapGesture { model.apply(separator) }
+                if model.isImageMerge {
+                    ForEach(Array(CombineLayout.allCases.enumerated()), id: \.element) { index, layout in
+                        layoutRow(layout, selected: index == model.mergeIndex)
+                            .onTapGesture { model.apply(layout) }
+                    }
+                } else {
+                    ForEach(Array(MergeSeparator.allCases.enumerated()), id: \.element) { index, separator in
+                        row(separator, selected: index == model.mergeIndex)
+                            .onTapGesture { model.apply(separator) }
+                    }
                 }
             }
             .padding(6)
-            Text("↑↓ chọn · ↩ gộp và dán · esc huỷ")
+            Text(model.isImageMerge ? "↑↓ chọn · ↩ ghép và dán · esc huỷ" : "↑↓ chọn · ↩ gộp và dán · esc huỷ")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, 12)
@@ -31,9 +39,25 @@ struct MergeMenu: View {
     }
 
     private func row(_ separator: MergeSeparator, selected: Bool) -> some View {
+        optionRow(title: separator.title, subtitle: preview(separator), selected: selected)
+    }
+
+    private func layoutRow(_ layout: CombineLayout, selected: Bool) -> some View {
+        optionRow(title: layout.title, subtitle: Self.subtitle(layout), selected: selected)
+    }
+
+    private static func subtitle(_ layout: CombineLayout) -> String {
+        switch layout {
+        case .horizontal: "Cạnh nhau"
+        case .vertical: "Chồng lên nhau"
+        case .grid: "Dạng lưới"
+        }
+    }
+
+    private func optionRow(title: String, subtitle: String, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(separator.title).font(.system(size: 13, weight: .medium))
-            Text(preview(separator))
+            Text(title).font(.system(size: 13, weight: .medium))
+            Text(subtitle)
                 .font(.system(size: 11))
                 .lineLimit(1)
                 .foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
