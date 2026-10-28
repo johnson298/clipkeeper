@@ -43,21 +43,35 @@ enum ScreenCapturer {
 
     // MARK: - Màn hình
 
-    /// Chụp mọi màn hình (loại trừ app mình).
+    /// Chụp mọi màn hình (loại trừ app mình) **song song**, kết quả theo thứ tự `NSScreen.screens`.
+    /// Mỗi task con chạy trên main actor (dựng filter/config) nhưng nhả main khi chờ ScreenCaptureKit,
+    /// nên các màn hình được chụp đồng thời; chỉ `CGImage` + scale (Sendable) quay về nhóm.
     static func captureScreens() async throws -> [FrozenScreen] {
         let content = try await shareableContent()
-        var result: [FrozenScreen] = []
-        for screen in NSScreen.screens {
-            guard let display = display(for: screen, in: content) else { continue }
-            result.append(try await capture(screen: screen, display: display, content: content))
+        let targets = NSScreen.screens.compactMap { screen in
+            display(for: screen, in: content).map { (screen: screen, display: $0) }
         }
-        guard !result.isEmpty else { throw ScreenCaptureError.displayNotFound }
-        return result
+        guard !targets.isEmpty else { throw ScreenCaptureError.displayNotFound }
+        let captured = try await withThrowingTaskGroup(of: (index: Int, image: CGImage, scale: CGFloat).self) { group in
+            for (index, target) in targets.enumerated() {
+                group.addTask { @MainActor in
+                    let frozen = try await capture(screen: target.screen, display: target.display, content: content)
+                    return (index, frozen.image, frozen.scale)
+                }
+            }
+            var results: [(index: Int, image: CGImage, scale: CGFloat)] = []
+            for try await result in group { results.append(result) }
+            return results
+        }
+        return captured.sorted { $0.index < $1.index }.map { result in
+            FrozenScreen(screen: targets[result.index].screen, image: result.image, scale: result.scale)
+        }
     }
 
     /// Chụp màn hình chứa `point` (toạ độ AppKit, như `NSEvent.mouseLocation`); không có thì màn hình chính.
     static func captureScreen(containing point: NSPoint) async throws -> FrozenScreen {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main else {
+        // NSMouseInRect (không lật) tính cả mép trên của màn hình — `frame.contains` loại điểm y == maxY.
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) ?? NSScreen.main else {
             throw ScreenCaptureError.displayNotFound
         }
         let content = try await shareableContent()
