@@ -126,7 +126,10 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] ⌥⌘5 trên màn hình phụ (nếu có) → đúng vùng, nhãn kích thước hiện theo pixel.
 - [ ] ⌥⌘4 kéo vùng có chữ tiếng Việt → ⌘V ra chữ có dấu; vùng không có chữ → "Không tìm thấy chữ".
 - [ ] ⌥⌘6 trên một trang web dài, chọn vùng, cuộn từ từ → ↩ → ⌘V: ảnh liền mạch, không lặp header dính.
-- [ ] ⌥⌘6 cuộn quá nhanh → HUD nhắc "Cuộn chậm lại" (1,5 s); Esc / "Huỷ" → không copy gì; HUD/viền không lọt vào ảnh.
+- [ ] ⌥⌘6 cuộn quá nhanh → HUD nhắc "Cuộn chậm lại"; kẹt quá ~1 s → "Cuộn ngược lên một chút", cuộn lên lại thì ghép tiếp; Esc / "Huỷ" → không copy gì; HUD/viền không lọt vào ảnh; chữ trên HUD không bị cắt khi số px tăng / dòng nhắc hiện.
+- [ ] ⌥⌘6 trong Chrome có thanh cuộn overlay (hiện khi cuộn) và trên một danh sách có hover (con trỏ đứng yên trên danh sách) → vẫn ghép liền mạch, không báo "Cuộn chậm lại" liên tục.
+- [ ] ⌥⌘6 cuộn tới giới hạn 20.000 px → tự kết thúc, toast "Đã copy ảnh cuộn 20000 px"; app không đơ lâu (con trỏ không quay cầu vồng) khi ↩ / lúc copy.
+- [ ] ⌥⌘6 rồi ↩ ở bàn phím số (Enter) → kết thúc chụp, app bên dưới không nhận phím.
 - [ ] ⌥⌘6 trong app chat: ↩ chỉ kết thúc chụp, không gửi tin nhắn; Esc không dừng tải trang; Space/PgDn vẫn cuộn trang bên dưới; ↩ ngay sau khi bắt đầu vẫn ra ảnh.
 - [ ] Bấm ⌥⌘5 lần nữa khi lớp phủ đang mở → không mở chồng.
 - [ ] Đóng lớp phủ xong ⌘V dán được ngay vào app trước đó (focus không bị cướp).
@@ -141,6 +144,15 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] ⌥⌘3 click Safari → ⌘V ra ảnh cửa sổ không bóng, không lẫn lớp phủ; click vào nền (chỗ không có cửa sổ) → ảnh cả màn hình đó; Esc huỷ.
 - [ ] Cài đặt → Chụp màn hình → bật watermark chữ "© ClipKeeper" góc dưới phải (xem trước đổi theo) → ⌥⌘5 → ảnh có watermark; tắt → không có; ghép ảnh/ghim/OCR không có watermark.
 - [ ] Cài đặt → Chụp màn hình → "Chọn…" thư mục, "Mở" mở Finder; chọn logo PNG, "Xoá" bỏ logo.
+- [ ] ⌥⌘1 → toast "Đã copy ảnh màn hình", ⌘V ra đúng màn hình đang có con trỏ (thử con trỏ sát mép trên màn hình phụ).
+- [ ] Thu hồi quyền Ghi màn hình (Cài đặt hệ thống → Quyền riêng tư) → ⌥⌘5 → toast "Cần quyền Ghi màn hình" + nút "Mở cài đặt" mở đúng trang; không hiện lớp phủ đen.
+- [ ] Bấm ⌥⌘2 / ⌥⌘5 → lớp phủ hiện gần như tức thì (< ~300 ms), kể cả khi cắm 2 màn hình.
+- [ ] Chụp 2 ảnh, mở panel, ⇧↓ chọn cả hai, ⌘M → "Dọc" → ảnh ghép mới đầu lịch sử, ↩ dán ra ảnh ghép.
+- [ ] ⌥⌘2 trên màn hình phụ khác tỉ lệ (vd. màn ngoài 1× + Retina 2×) → ghim → ảnh nổi đúng chỗ, đúng kích thước; copy ra đúng độ nét.
+- [ ] Bật "Tạm dừng ghi clipboard" → ⌥⌘5 → ⌘V dán được ảnh nhưng lịch sử không có mục mới.
+- [ ] Menu thanh menu → "Chụp màn hình" → đủ 6 mục kèm phím tắt, mỗi mục chạy đúng kiểu chụp.
+- [ ] Watermark bật, ⌥⌘6 ảnh rất dài → watermark cỡ vừa phải (theo cạnh ngắn), không tràn mép; ⌘P in xong → focus quay lại app trước đó.
+- [ ] Để OhMyShot (hoặc app khác giữ ⌥⌘1…5) chạy → mở ClipKeeper: phím nào hoạt động thì đúng một app phản hồi (không chụp đôi); Cài đặt → Phím tắt → "Khôi phục mặc định" báo "… đang bị app khác giữ" cho các phím trùng; đổi sang tổ hợp khác → hoạt động.
 
 ## Cấu trúc
 
