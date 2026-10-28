@@ -16,6 +16,8 @@ final class AnnotationToolbarModel {
     @ObservationIgnored var onCancel: () -> Void = {}
     @ObservationIgnored var onStyleChanged: () -> Void = {}
     @ObservationIgnored var onDocumentChanged: () -> Void = {}
+    /// Trước undo/redo: chốt chữ đang gõ để thao tác áp lên tập nét đầy đủ.
+    @ObservationIgnored var onWillChangeHistory: () -> Void = {}
 
     init(tool: AnnotationTool, colorIndex: Int, width: StrokeWidth) {
         self.tool = tool
@@ -25,8 +27,15 @@ final class AnnotationToolbarModel {
 
     var color: RGBAColor { RGBAColor.palette[colorIndex] }
 
-    func undo() { document.undo() }
-    func redo() { document.redo() }
+    func undo() {
+        onWillChangeHistory()
+        document.undo()
+    }
+
+    func redo() {
+        onWillChangeHistory()
+        document.redo()
+    }
 }
 
 /// Thanh công cụ nằm cạnh vùng chọn: 9 công cụ · 8 màu · 3 độ dày · undo/redo · copy/lưu/in/ghim/đóng.

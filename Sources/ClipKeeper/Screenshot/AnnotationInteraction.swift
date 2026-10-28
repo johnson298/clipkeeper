@@ -53,6 +53,7 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         model.onAction = { [weak self] action in Task { @MainActor in self?.perform(action) } }
         model.onCancel = { [weak self] in Task { @MainActor in self?.onCancel() } }
         model.onStyleChanged = { [weak self] in self?.styleChanged() }
+        model.onWillChangeHistory = { [weak self] in self?.commitText() }
         model.onDocumentChanged = { [weak self] in self?.view.needsDisplay = true }
         view.addSubview(toolbar)
         view.mouseInterceptor = self
@@ -181,9 +182,11 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
 
     // MARK: - Ô nhập chữ
 
-    private var isEditing: Bool {
-        guard let editor else { return false }
-        return editor.window?.firstResponder === editor
+    /// Ô chữ còn mở thì luôn giữ quyền nhận phím: mất focus (kéo tay nắm, click thanh công cụ…) thì lấy lại.
+    private func focusEditor(_ editor: NSTextView) {
+        guard let window = editor.window else { return }
+        if !window.isKeyWindow { window.makeKey() }
+        if window.firstResponder !== editor { window.makeFirstResponder(editor) }
     }
 
     /// NSTextView thật (TextKit 1) để bộ gõ tiếng Việt (Telex/VNI, chữ đánh dấu) hoạt động bình thường.
@@ -283,14 +286,22 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         keyMonitor = nil
     }
 
-    /// Trả nil = đã xử lý. Khi không gõ chữ, nuốt mọi phím khác để không kêu "bíp" (phím số 1…9 không dùng).
+    /// Trả nil = đã xử lý. Quy tắc: ô chữ đang mở (dù mất focus) → phím thuộc về ô chữ, ↩/⌘C không bao giờ copy.
+    /// Không có ô chữ: nuốt mọi phím khác để không kêu "bíp" (phím số 1…9 không dùng).
     private func handle(_ event: NSEvent) -> NSEvent? {
         if event.type == .keyUp {
             if event.keyCode == Key.space { isSpaceDown = false }
-            return isEditing ? event : nil
+            return editor != nil ? event : nil
         }
-        if isEditing, let editor { return handleEditorKey(event, editor: editor) }
-        handleOverlayKey(event)
+        guard let editor else {
+            handleOverlayKey(event)
+            return nil
+        }
+        focusEditor(editor)
+        guard let passed = handleEditorKey(event, editor: editor) else { return nil }
+        // Sự kiện đã gắn với cửa sổ khác (panel màn hình khác đang key): đưa thẳng vào ô chữ.
+        if passed.window === editor.window { return passed }
+        editor.keyDown(with: passed)
         return nil
     }
 
@@ -298,7 +309,7 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         switch event.keyCode {
         case Key.escape:
-            if editor != nil { commitText() } else { onCancel() }
+            onCancel()
             return
         case Key.returnKey, Key.enter:
             perform(.copy)
