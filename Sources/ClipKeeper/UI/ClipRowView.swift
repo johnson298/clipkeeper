@@ -8,6 +8,9 @@ struct ClipRowView: View {
     /// Được chọn thêm để gộp (⇧↑↓ / ⌘-click).
     var isMarked = false
     let imageURL: URL?
+    var onTogglePin: () -> Void = {}
+
+    @State private var isHovered = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -23,11 +26,10 @@ struct ClipRowView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            if item.isPinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(isSelected ? .white : Theme.pin)
-            }
+            // Luôn giữ chỗ để dòng không bị xô khi rê chuột.
+            pinButton
+                .opacity(item.isPinned || isHovered ? 1 : 0)
+                .allowsHitTesting(item.isPinned || isHovered)
             if index < 9 {
                 Text("⌘\(index + 1)")
                     .font(.system(size: 10.5, weight: .medium, design: .rounded))
@@ -47,6 +49,28 @@ struct ClipRowView: View {
             }
         }
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+    }
+
+    /// Hiện khi rê chuột (chưa ghim) hoặc luôn hiện (đã ghim); bấm để ghim/bỏ ghim.
+    private var pinButton: some View {
+        Button(action: onTogglePin) {
+            Image(systemName: item.isPinned ? "pin.fill" : "pin")
+                .font(.system(size: 11))
+                .foregroundStyle(pinTint)
+                .frame(width: 20, height: 20)
+                .background(
+                    Circle().fill(isHovered ? Color.primary.opacity(isSelected ? 0 : 0.08) : .clear)
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(item.isPinned ? "Bỏ ghim (⌘P)" : "Ghim (⌘P)")
+    }
+
+    private var pinTint: AnyShapeStyle {
+        if isSelected { return AnyShapeStyle(.white) }
+        return item.isPinned ? AnyShapeStyle(Theme.pin) : AnyShapeStyle(.secondary)
     }
 
     private var rowFill: AnyShapeStyle {

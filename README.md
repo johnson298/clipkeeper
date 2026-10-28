@@ -8,7 +8,10 @@ thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sy
 - **Lịch sử + tìm kiếm** — ⇧⌘V mở panel giữa màn hình; gõ tìm (không dấu vẫn ra: "dia chi" → "Địa chỉ"),
   lọc Tất cả · Text · Ảnh · File · Link · Ghim, xem trước bên phải.
 - **Paste thẳng** — ↩ dán vào app đang dùng, ⇧↩ dán plain text, ⌘1…9 dán nhanh.
-- **Ghim / snippet** — ⌘P ghim, ⌘E đặt tên + thư mục; tab Ghim nhóm theo thư mục. Mục ghim không bao giờ bị dọn.
+- **Ghim / snippet** — ⌘P hoặc nút 📌 trên từng dòng để ghim, ⌘E đặt tên + thư mục; tab Ghim nhóm theo thư mục.
+  Mục ghim không bao giờ bị dọn.
+- **Thêm mục ghim gõ tay** — ⌘N (hoặc nút "Thêm mục ghim" ở tab Ghim): nhập tên, thư mục, nội dung — tiện cho
+  số tài khoản, template trả lời… mà không cần copy trước.
 - **Biến đổi văn bản** — ⌘K: plain text, trim, xoá dòng trống, gộp 1 dòng, HOA/thường/Title/đầu câu,
   bỏ dấu tiếng Việt, URL encode/decode, format JSON.
 - **Paste Stack** — ⌃⇧⌘V bật; copy nhiều thứ liên tiếp rồi ⌘V, ⌘V, ⌘V để dán lần lượt (FIFO/LIFO). HUD góc phải-dưới.
@@ -27,7 +30,7 @@ thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sy
 ```bash
 ./build.sh --install --open   # build + cài vào /Applications + mở (khuyên dùng)
 ./build.sh --open             # build + mở từ thư mục dự án
-swift test                    # 125 unit test cho ClipKeeperCore
+swift test                    # 136 unit test cho ClipKeeperCore
 ```
 
 App ký bằng chứng chỉ **Apple Development** trên máy (nếu có) nên quyền Accessibility không mất sau mỗi lần build.
@@ -55,6 +58,7 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 | ⇧↑ ⇧↓ / ⌘-click | Chọn nhiều |
 | ⌘M | Gộp các mục đã chọn |
 | ⌘⇧E | Sửa nội dung (⌘↩ lưu) |
+| ⌘N | Thêm mục ghim mới (gõ tay) |
 | ↩ / ⇧↩ | Paste / paste plain text |
 | ⌘1…9 | Paste mục thứ N |
 | ⌘K | Biến đổi văn bản |
@@ -91,6 +95,8 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] Bôi đen 3 dòng trong Notes, ⌃⇧⌘C → toast "Đã tách 3 dòng"; bật Stack trước thì ⌘V ×3 ra từng dòng.
 - [ ] ⇧↓ chọn 3 mục, ⌘M → "Dấu phẩy" → dán ra "a, b, c".
 - [ ] ⌘⇧E sửa một mục, ⌘↩ lưu → nội dung mới, tìm được theo nội dung mới.
+- [ ] Rê chuột vào một dòng → hiện 📌, bấm → ghim/bỏ ghim mà không dán, panel không đóng.
+- [ ] ⌘N (hoặc nút "Thêm mục ghim" ở tab Ghim) → nhập tên/thư mục/nội dung, ⌘↩ lưu → nhảy sang tab Ghim, chọn sẵn mục mới.
 - [ ] Đang ở VS Code mở panel → tab "Visual Studio Code" chỉ có đồ copy từ VS Code.
 - [ ] Cài đặt → "Xoá mục cũ hơn 7 ngày" → hỏi xác nhận nếu có mục quá hạn.
 

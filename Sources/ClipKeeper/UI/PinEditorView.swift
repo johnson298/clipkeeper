@@ -28,20 +28,7 @@ struct PinEditorView: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($field, equals: .folder)
                     .onSubmit { model.savePin() }
-                if !model.folders.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(model.folders, id: \.self) { folder in
-                                Button(folder) { model.pinFolder = folder }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 11))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.primary.opacity(model.pinFolder == folder ? 0.18 : 0.07)))
-                            }
-                        }
-                    }
-                }
+                FolderChips(folders: model.folders, selection: $model.pinFolder)
             }
 
             HStack {

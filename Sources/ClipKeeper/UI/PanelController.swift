@@ -28,6 +28,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         static let e: UInt16 = 14
         static let k: UInt16 = 40
         static let m: UInt16 = 46
+        static let n: UInt16 = 45
         /// Phím số 1…9 hàng trên.
         static let digits: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
     }
@@ -116,10 +117,10 @@ final class PanelController: NSObject, NSWindowDelegate {
             return handleTransformKeys(event)
         case .merge:
             return handleMergeKeys(event)
-        case .editor:
+        case .editor, .creator:
             if event.keyCode == Key.escape { model.closeOverlay(); return true }
             if flags.contains(.command), event.keyCode == Key.returnKey || event.keyCode == Key.enter {
-                model.saveEdit()
+                model.overlay == .creator ? model.saveNewPin() : model.saveEdit()
                 return true
             }
             return false
@@ -154,6 +155,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case Key.p: model.togglePin()
         case Key.e: shift ? model.openEditor() : model.openPinEditor()
         case Key.m: model.openMerge()
+        case Key.n: model.openCreator()
         case Key.k: model.openTransforms()
         case Key.delete: return model.handleDeleteShortcut()
         case Key.left: return model.handleFilterShortcut(by: -1)

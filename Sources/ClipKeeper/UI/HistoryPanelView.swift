@@ -94,6 +94,9 @@ struct HistoryPanelView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    if model.filter == .pinned {
+                        addPinButton
+                    }
                     if model.items.isEmpty {
                         emptyState
                     }
@@ -109,7 +112,8 @@ struct HistoryPanelView: View {
                         }
                         ClipRowView(
                             item: item, index: index, isSelected: item.id == model.selectedID,
-                            isMarked: model.isMarked(item), imageURL: imageURL(item)
+                            isMarked: model.isMarked(item), imageURL: imageURL(item),
+                            onTogglePin: { item.id.map(model.togglePin(id:)) }
                         )
                         .id(item.id)
                         .onTapGesture(count: 2) {
@@ -126,6 +130,29 @@ struct HistoryPanelView: View {
                 proxy.scrollTo(id)
             }
         }
+    }
+
+    private var addPinButton: some View {
+        Button { model.openCreator() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.pin)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Theme.pin.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    )
+                Text("Thêm mục ghim").font(.system(size: 13))
+                Spacer()
+                KeyCap(text: "⌘N")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, 4)
     }
 
     /// Click thường: chọn. ⌘-click: thêm/bỏ khỏi vùng chọn để gộp.
@@ -201,6 +228,8 @@ struct HistoryPanelView: View {
             dimmed { MergeMenu(model: model) }
         case .editor:
             dimmed { ContentEditorView(model: model) }
+        case .creator:
+            dimmed { PinCreatorView(model: model) }
         }
     }
 

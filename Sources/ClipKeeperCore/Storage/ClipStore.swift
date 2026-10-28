@@ -189,6 +189,25 @@ public final class ClipStore: @unchecked Sendable {
         return item
     }
 
+    /// Tạo mục ghim gõ tay (số tài khoản, template…). Nếu nội dung đã có thì ghim mục đó
+    /// và cập nhật tên/thư mục (để trống = giữ cái cũ), không tạo bản trùng.
+    @discardableResult
+    public func createPinned(text: String, title: String?, folder: String?, now: Date = .now) throws -> ClipItem {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ClipStoreError.emptyContent }
+        let clip = CapturePolicy.textClip(text)
+        return try db.write { db in
+            var item = try ClipItem.filter(Column("contentHash") == clip.contentHash).fetchOne(db)
+                ?? Self.makeItem(from: clip, imageName: nil, now: now)
+            item.isPinned = true
+            item.title = Self.nonBlank(title) ?? item.title
+            item.folder = Self.nonBlank(folder) ?? item.folder
+            item.lastUsedAt = now
+            item.searchText = ClipItem.makeSearchText(plainText: item.plainText, title: item.title, folder: item.folder)
+            try item.save(db)
+            return item
+        }
+    }
+
     /// Xoá các mục chưa ghim dùng lần cuối trước `cutoff`. Trả về số mục đã xoá.
     @discardableResult
     public func pruneOlderThan(_ cutoff: Date) throws -> Int {

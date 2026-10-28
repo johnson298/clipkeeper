@@ -17,6 +17,7 @@ public final class PanelViewModel {
         case pinEditor
         case merge
         case editor
+        case creator
     }
 
     public var query = "" { didSet { if query != oldValue { reload(resetSelection: true) } } }
@@ -35,6 +36,7 @@ public final class PanelViewModel {
     /// Các mục được đánh dấu thêm (⇧↑↓, ⌘-click) để gộp; mục đang chọn luôn được tính.
     public private(set) var markedIDs: Set<Int64> = []
     public var mergeIndex = 0
+    /// Nội dung đang soạn trong editor (⌘⇧E) hoặc form tạo mục ghim (⌘N).
     public var editText = ""
     /// Mục đang được sửa — cố định khi mở editor, không theo selection.
     public private(set) var editingID: Int64?
@@ -159,7 +161,13 @@ public final class PanelViewModel {
     }
 
     public func togglePin() {
-        guard let item = selectedItem, let id = item.id else { return }
+        guard let id = selectedItem?.id else { return }
+        togglePin(id: id)
+    }
+
+    /// Nút ghim trên từng dòng: không đổi mục đang chọn.
+    public func togglePin(id: Int64) {
+        guard let item = items.first(where: { $0.id == id }) else { return }
         perform { try store.setPinned(id: id, !item.isPinned) }
     }
 
@@ -300,6 +308,35 @@ public final class PanelViewModel {
         guard let id = selectedItem?.id else { return }
         perform { try store.updatePin(id: id, title: pinTitle, folder: pinFolder) }
         overlay = .none
+    }
+
+    // MARK: - Tạo mục ghim (⌘N)
+
+    public func openCreator() {
+        pinTitle = ""
+        pinFolder = ""
+        editText = ""
+        folders = (try? store.folders()) ?? []
+        errorMessage = nil
+        overlay = .creator
+    }
+
+    public func saveNewPin() {
+        do {
+            let item = try store.createPinned(text: editText, title: pinTitle, folder: pinFolder)
+            overlay = .none
+            errorMessage = nil
+            query = ""
+            filter = .pinned
+            reload()
+            selectedID = item.id
+            markedIDs = []
+            onHistoryChanged()
+        } catch ClipStoreError.emptyContent {
+            errorMessage = "Nội dung không được để trống"
+        } catch {
+            errorMessage = "Không lưu được: \(error.localizedDescription)"
+        }
     }
 
     public func closeOverlay() {

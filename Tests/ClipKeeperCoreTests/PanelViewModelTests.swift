@@ -166,6 +166,51 @@ struct PanelViewModelTests {
         #expect(model.pinTitle == "Số ba")
     }
 
+    // MARK: - Tạo mục ghim (⌘N) + nút ghim trên dòng
+
+    @Test func openCreatorStartsWithEmptyDraft() {
+        model.editText = "cũ"
+        model.pinTitle = "cũ"
+        model.openCreator()
+        #expect(model.overlay == .creator)
+        #expect(model.editText.isEmpty)
+        #expect(model.pinTitle.isEmpty)
+        #expect(model.pinFolder.isEmpty)
+    }
+
+    @Test func saveNewPinShowsPinnedTabAndSelectsItem() {
+        var changes = 0
+        model.onHistoryChanged = { changes += 1 }
+        model.openCreator()
+        model.pinTitle = "VCB"
+        model.pinFolder = "Ngân hàng"
+        model.editText = "0123456789"
+        model.saveNewPin()
+        #expect(model.overlay == .none)
+        #expect(model.filter == .pinned)
+        #expect(model.selectedItem?.title == "VCB")
+        #expect(model.selectedItem?.plainText == "0123456789")
+        #expect(changes == 1)
+    }
+
+    @Test func saveNewPinKeepsOverlayOpenWhenTextIsBlank() {
+        model.openCreator()
+        model.pinTitle = "Trống"
+        model.saveNewPin()
+        #expect(model.overlay == .creator)
+        #expect(model.errorMessage != nil)
+        #expect(model.filter == .all)
+    }
+
+    @Test func togglePinByIDLeavesSelectionAlone() throws {
+        let target = try #require(model.items.first { $0.plainText == "một" })
+        model.togglePin(id: target.id!)
+        #expect(model.selectedItem?.plainText == "ba")
+        #expect(model.items.first { $0.id == target.id }?.isPinned == true)
+        model.togglePin(id: target.id!)
+        #expect(model.items.first { $0.id == target.id }?.isPinned == false)
+    }
+
     // MARK: - ⇧↩ trên ảnh/file
 
     @Test func plainTextModeFallsBackToOriginalForImages() {

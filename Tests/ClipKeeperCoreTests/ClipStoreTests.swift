@@ -314,6 +314,43 @@ struct ClipStoreTests {
         #expect(throws: ClipStoreError.notFound) { try store.updateContent(id: 9_999, text: "x") }
     }
 
+    // MARK: - Tạo mục ghim
+
+    @Test func createPinnedStoresTitledSearchableSnippet() throws {
+        let item = try store.createPinned(text: "STK 0123456789\nVietcombank", title: " VCB ", folder: "Ngân hàng", now: date(0))
+        #expect(item.id != nil)
+        #expect(item.isPinned)
+        #expect(item.kind == .text)
+        #expect(item.title == "VCB")
+        #expect(item.folder == "Ngân hàng")
+        #expect(item.sourceAppName == nil)
+        #expect(try store.search("ngan hang", filter: .pinned).map(\.id) == [item.id])
+    }
+
+    @Test func createPinnedDetectsURLAndStoresBlankAsNil() throws {
+        let item = try store.createPinned(text: "https://topid.vn", title: "", folder: "  ", now: date(0))
+        #expect(item.kind == .url)
+        #expect(item.title == nil)
+        #expect(item.folder == nil)
+    }
+
+    @Test func createPinnedRejectsBlankText() {
+        #expect(throws: ClipStoreError.emptyContent) { try store.createPinned(text: " \n ", title: "x", folder: nil) }
+    }
+
+    @Test func createPinnedReusesDuplicateInsteadOfAddingRow() throws {
+        let existing = try store.insert(CapturePolicy.textClip("trùng"), now: date(0))
+        try store.updatePin(id: existing.id!, title: "Cũ", folder: "F")
+        try store.setPinned(id: existing.id!, false)
+        let item = try store.createPinned(text: "trùng", title: "Mới", folder: "", now: date(5))
+        #expect(item.id == existing.id)
+        #expect(item.isPinned)
+        #expect(item.title == "Mới")
+        #expect(item.folder == "F")
+        #expect(item.lastUsedAt == date(5))
+        #expect(try store.search("", filter: .all).count == 1)
+    }
+
     // MARK: - Dọn theo thời gian
 
     @Test func pruneOlderThanKeepsPinnedAndRecent() throws {
