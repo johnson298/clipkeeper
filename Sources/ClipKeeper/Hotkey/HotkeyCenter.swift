@@ -11,6 +11,11 @@ final class HotkeyCenter {
     private var refs: [HotkeyAction: EventHotKeyRef] = [:]
     private var handlers: [HotkeyAction: () -> Void] = [:]
     private var eventHandler: EventHandlerRef?
+    /// Phím tạm (id từ `temporaryIDBase`, không đụng id của `HotkeyAction`).
+    private static let temporaryIDBase: UInt32 = 1000
+    private var nextTemporaryID = HotkeyCenter.temporaryIDBase
+    private var temporaryRefs: [UInt32: EventHotKeyRef] = [:]
+    private var temporaryHandlers: [UInt32: () -> Void] = [:]
 
     init() {
         installEventHandler()
@@ -40,6 +45,29 @@ final class HotkeyCenter {
         }
     }
 
+    /// Đăng ký một phím tạm (vd. ↩/Esc trong lúc chụp cuộn) — Carbon nuốt phím nên app bên dưới không nhận.
+    /// Trả về token để `unregisterTemporary`; nil nếu phím đã bị giữ.
+    func registerTemporary(keyCode: UInt32, modifiers: UInt32 = 0, handler: @escaping () -> Void) -> UInt32? {
+        let id = nextTemporaryID
+        nextTemporaryID += 1
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            keyCode, modifiers, EventHotKeyID(signature: Self.signature, id: id), GetApplicationEventTarget(), 0, &ref
+        )
+        guard status == noErr, let ref else {
+            logger.error("Không đăng ký được phím tạm \(keyCode) (status \(status))")
+            return nil
+        }
+        temporaryRefs[id] = ref
+        temporaryHandlers[id] = handler
+        return id
+    }
+
+    func unregisterTemporary(_ token: UInt32) {
+        if let ref = temporaryRefs.removeValue(forKey: token) { UnregisterEventHotKey(ref) }
+        temporaryHandlers.removeValue(forKey: token)
+    }
+
     /// Tạm tắt tất cả (khi đang ghi phím mới trong Settings).
     func suspend() {
         refs.values.forEach { UnregisterEventHotKey($0) }
@@ -47,6 +75,10 @@ final class HotkeyCenter {
     }
 
     private func fire(id: UInt32) {
+        if id >= Self.temporaryIDBase {
+            temporaryHandlers[id]?()
+            return
+        }
         let actions = HotkeyAction.allCases
         guard Int(id) < actions.count else { return }
         handlers[actions[Int(id)]]?()

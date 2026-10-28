@@ -7,15 +7,17 @@ import os
 final class CaptureCoordinator {
     private let output: ScreenshotOutput
     private let prefs: Preferences
+    private let hotkeys: HotkeyCenter
     private let logger = Logger(subsystem: "com.clipkeeper", category: "screenshot")
     private var isCapturing = false
     private var overlay: CaptureOverlayController?
     private var windowPicker: WindowPickerController?
     private var scrollSession: ScrollCaptureSession?
 
-    init(output: ScreenshotOutput, prefs: Preferences) {
+    init(output: ScreenshotOutput, prefs: Preferences, hotkeys: HotkeyCenter) {
         self.output = output
         self.prefs = prefs
+        self.hotkeys = hotkeys
         PinnedImageWindow.output = output
     }
 
@@ -150,7 +152,7 @@ final class CaptureCoordinator {
 
     /// `isCapturing` giữ true suốt phiên, tới khi `finished` chạy.
     private func startScrollSession(on screen: NSScreen, rect: CGRect) {
-        let session = ScrollCaptureSession(screen: screen, rect: rect) { [weak self] outcome in
+        let session = ScrollCaptureSession(screen: screen, rect: rect, hotkeys: hotkeys) { [weak self] outcome in
             self?.scrollFinished(outcome)
         }
         scrollSession = session

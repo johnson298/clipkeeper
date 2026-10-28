@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import ClipKeeperCore
 import os
 import SwiftUI
@@ -67,8 +68,8 @@ final class ScrollCaptureSession {
     private static let borderOutset: CGFloat = 4
     private static let hintDuration: Duration = .milliseconds(1500)
     private static let maxConsecutiveFailures = 5
-    private static let returnKeys: Set<UInt16> = [36, 76]
-    private static let escapeKey: UInt16 = 53
+    private static let returnKeyCode = UInt32(kVK_Return)
+    private static let escapeKeyCode = UInt32(kVK_Escape)
 
     private let screen: NSScreen
     private let rect: CGRect
@@ -78,18 +79,21 @@ final class ScrollCaptureSession {
     private var borderPanel: NSPanel?
     private var hudPanel: KeyablePanel?
     private var timer: Timer?
-    private var localMonitor: Any?
-    private var globalMonitor: Any?
+    private let hotkeys: HotkeyCenter
+    private var hotkeyTokens: [UInt32] = []
+    private var tickTask: Task<Void, Never>?
     private var hintTask: Task<Void, Never>?
     private var isTicking = false
     private var isEnded = false
+    private var isCancelled = false
     private var failures = 0
     private var lastError: Error?
     private var onFinish: ((ScrollCaptureOutcome) -> Void)?
 
-    init(screen: NSScreen, rect: CGRect, onFinish: @escaping (ScrollCaptureOutcome) -> Void) {
+    init(screen: NSScreen, rect: CGRect, hotkeys: HotkeyCenter, onFinish: @escaping (ScrollCaptureOutcome) -> Void) {
         self.screen = screen
         self.rect = rect
+        self.hotkeys = hotkeys
         self.onFinish = onFinish
     }
 
@@ -97,7 +101,7 @@ final class ScrollCaptureSession {
         let selection = PinGeometry.globalFrame(of: rect, inScreen: screen.frame)
         showBorder(around: selection)
         showHUD(below: selection)
-        installKeyMonitors()
+        installHotkeys()
         model.onDone = { [weak self] in self?.finish() }
         model.onCancel = { [weak self] in self?.cancel() }
         let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
@@ -112,15 +116,17 @@ final class ScrollCaptureSession {
 
     func cancel() {
         guard !isEnded else { return }
+        isCancelled = true
         teardown()
         complete(.cancelled)
     }
 
     func finish() {
         guard !isEnded else { return }
+        let pending = tickTask // lượt chụp+ghép đang chạy: chờ xong để không mất khung cuối
         teardown()
         Task {
-            // `makeImage` xếp hàng sau lượt `add` đang chạy (nếu có) trong actor.
+            await pending?.value
             if let image = await worker.makeImage() {
                 complete(.image(image))
             } else {
@@ -142,10 +148,8 @@ final class ScrollCaptureSession {
         timer = nil
         hintTask?.cancel()
         hintTask = nil
-        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        localMonitor = nil
-        globalMonitor = nil
+        hotkeyTokens.forEach { hotkeys.unregisterTemporary($0) }
+        hotkeyTokens.removeAll()
         model.onDone = {}
         model.onCancel = {}
         for panel in [borderPanel, hudPanel] {
@@ -161,14 +165,15 @@ final class ScrollCaptureSession {
     private func tick() {
         guard !isEnded, !isTicking else { return }
         isTicking = true
-        Task {
+        tickTask = Task {
             defer { isTicking = false }
             do {
                 let frame = try await ScreenCapturer.captureRect(rect, on: screen)
-                guard !isEnded else { return }
+                // Đã huỷ thì bỏ khung; đang "Xong" (isEnded nhưng chưa huỷ) thì vẫn ghép nốt.
+                guard !isCancelled else { return }
                 failures = 0
                 let (result, height) = await worker.add(frame)
-                guard !isEnded else { return }
+                guard !isCancelled, !isEnded else { return }
                 model.height = height
                 handle(result)
             } catch {
@@ -204,23 +209,16 @@ final class ScrollCaptureSession {
 
     // MARK: - Phím
 
-    /// Bấm vào app bên dưới để cuộn sẽ lấy mất key của HUD → thêm monitor toàn cục (cần Accessibility;
-    /// chưa cấp thì chỉ còn nút HUD). Monitor toàn cục không nuốt được phím.
-    private func installKeyMonitors() {
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.handleKey(event.keyCode) else { return event }
-            return nil
+    /// ↩ / Esc là phím tắt Carbon tạm trong suốt phiên: bị nuốt (app bên dưới không nhận), không cần Accessibility,
+    /// và HUD không cần giữ key nên Space/PgDn/mũi tên vẫn cuộn trang bên dưới.
+    private func installHotkeys() {
+        let bindings: [(UInt32, () -> Void)] = [
+            (Self.returnKeyCode, { [weak self] in self?.finish() }),
+            (Self.escapeKeyCode, { [weak self] in self?.cancel() }),
+        ]
+        for (code, handler) in bindings {
+            if let token = hotkeys.registerTemporary(keyCode: code, handler: handler) { hotkeyTokens.append(token) }
         }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let code = event.keyCode
-            Task { @MainActor in _ = self?.handleKey(code) }
-        }
-    }
-
-    private func handleKey(_ code: UInt16) -> Bool {
-        if Self.returnKeys.contains(code) { finish(); return true }
-        if code == Self.escapeKey { cancel(); return true }
-        return false
     }
 
     // MARK: - Panel
@@ -258,7 +256,7 @@ final class ScrollCaptureSession {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.contentView = hosting
-        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
         hudPanel = panel
     }
 }

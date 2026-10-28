@@ -104,6 +104,7 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] ⌥⌘4 kéo vùng có chữ tiếng Việt → ⌘V ra chữ có dấu; vùng không có chữ → "Không tìm thấy chữ".
 - [ ] ⌥⌘6 trên một trang web dài, chọn vùng, cuộn từ từ → ↩ → ⌘V: ảnh liền mạch, không lặp header dính.
 - [ ] ⌥⌘6 cuộn quá nhanh → HUD nhắc "Cuộn chậm lại" (1,5 s); Esc / "Huỷ" → không copy gì; HUD/viền không lọt vào ảnh.
+- [ ] ⌥⌘6 trong app chat: ↩ chỉ kết thúc chụp, không gửi tin nhắn; Esc không dừng tải trang; Space/PgDn vẫn cuộn trang bên dưới; ↩ ngay sau khi bắt đầu vẫn ra ảnh.
 - [ ] Bấm ⌥⌘5 lần nữa khi lớp phủ đang mở → không mở chồng.
 - [ ] Đóng lớp phủ xong ⌘V dán được ngay vào app trước đó (focus không bị cướp).
 - [ ] ⌥⌘2 → kéo vùng → kéo mũi tên ngay (không cần chọn công cụ) → ↩ → ⌘V vào chat: có mũi tên, đúng độ nét.
