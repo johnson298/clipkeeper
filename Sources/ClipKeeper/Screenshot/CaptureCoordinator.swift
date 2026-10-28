@@ -86,13 +86,13 @@ final class CaptureCoordinator {
         case .cancelled:
             isCapturing = false
         case let .window(window):
-            let appName = window.owningApplication?.applicationName ?? window.title ?? "cửa sổ"
+            let message = Self.windowCopiedMessage(appName: window.owningApplication?.applicationName, title: window.title)
             Task {
                 defer { isCapturing = false }
                 do {
                     let image = try await ScreenCapturer.captureWindow(window)
                     if await output.copy(image) {
-                        ToastCenter.shared.show("Đã copy cửa sổ \(appName)", symbol: "checkmark.circle.fill")
+                        ToastCenter.shared.show(message, symbol: "checkmark.circle.fill")
                     }
                 } catch {
                     reportFailure("Không chụp được cửa sổ", error)
@@ -111,6 +111,14 @@ final class CaptureCoordinator {
                 }
             }
         }
+    }
+
+    /// "Đã copy cửa sổ <tên app>"; tên app rỗng thì dùng tiêu đề cửa sổ, cả hai rỗng thì bỏ tên.
+    private static func windowCopiedMessage(appName: String?, title: String?) -> String {
+        let name = [appName, title]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        return name.map { "Đã copy cửa sổ \($0)" } ?? "Đã copy cửa sổ"
     }
 
     // MARK: - Lớp phủ chọn vùng
