@@ -99,6 +99,11 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] ⌘N (hoặc nút "Thêm mục ghim" ở tab Ghim) → nhập tên/thư mục/nội dung, ⌘↩ lưu → nhảy sang tab Ghim, chọn sẵn mục mới.
 - [ ] Đang ở VS Code mở panel → tab "Visual Studio Code" chỉ có đồ copy từ VS Code.
 - [ ] Cài đặt → "Xoá mục cũ hơn 7 ngày" → hỏi xác nhận nếu có mục quá hạn.
+- [ ] ⌥⌘5 kéo vùng → ⌘V vào TextEdit ra đúng vùng, đúng độ nét (pixel gốc); click không kéo → không có gì xảy ra, Esc thoát.
+- [ ] ⌥⌘5 trên màn hình phụ (nếu có) → đúng vùng, nhãn kích thước hiện theo pixel.
+- [ ] ⌥⌘4 kéo vùng có chữ tiếng Việt → ⌘V ra chữ có dấu; vùng không có chữ → "Không tìm thấy chữ".
+- [ ] Bấm ⌥⌘5 lần nữa khi lớp phủ đang mở → không mở chồng.
+- [ ] Đóng lớp phủ xong ⌘V dán được ngay vào app trước đó (focus không bị cướp).
 
 ## Cấu trúc
 

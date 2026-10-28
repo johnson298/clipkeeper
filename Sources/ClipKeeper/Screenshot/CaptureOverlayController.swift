@@ -1,0 +1,115 @@
+import AppKit
+import ClipKeeperCore
+
+enum OverlayMode { case annotate, quick, ocr, scrolling }
+
+enum OverlayAction { case copy, save, print, pin }
+
+enum OverlayResult {
+    case cancelled
+    /// Vùng chọn: điểm, gốc trên-trái, theo khung màn hình của `FrozenScreen`.
+    case region(FrozenScreen, CGRect, [Annotation])
+    case action(OverlayAction, FrozenScreen, CGRect, [Annotation])
+}
+
+/// Mỗi màn hình một panel không kích hoạt app (giữ focus của app đang dùng) hiển thị ảnh đóng băng để kéo chọn vùng.
+@MainActor
+final class CaptureOverlayController {
+    private let screens: [FrozenScreen]
+    private let mode: OverlayMode
+    private var panels: [KeyablePanel] = []
+    private var views: [SelectionOverlayView] = []
+    private var isFinished = false
+
+    var onFinish: (OverlayResult) -> Void = { _ in }
+
+    /// View của màn hình đang có vùng chọn — Task 7 gắn thanh công cụ vào đây.
+    var activeView: SelectionOverlayView? { views.first { $0.selection != nil } }
+
+    init(screens: [FrozenScreen], mode: OverlayMode) {
+        self.screens = screens
+        self.mode = mode
+    }
+
+    func show() {
+        guard panels.isEmpty else { return }
+        let mouse = NSEvent.mouseLocation
+        let keyIndex = screens.firstIndex { NSMouseInRect(mouse, $0.screen.frame, false) } ?? 0
+        for frozen in screens {
+            let view = makeView(for: frozen)
+            let panel = makePanel(for: frozen, content: view)
+            views.append(view)
+            panels.append(panel)
+        }
+        for (index, panel) in panels.enumerated() where index != keyIndex {
+            panel.orderFrontRegardless()
+        }
+        guard panels.indices.contains(keyIndex) else { return }
+        panels[keyIndex].makeKeyAndOrderFront(nil)
+        panels[keyIndex].makeFirstResponder(views[keyIndex])
+    }
+
+    func close() {
+        for panel in panels {
+            panel.orderOut(nil)
+            panel.contentView = nil
+        }
+        panels.removeAll()
+        views.removeAll()
+    }
+
+    /// Cho Task 7/9 kết thúc phiên với kết quả của chúng (đóng lớp phủ trước khi báo).
+    func finish(_ result: OverlayResult) {
+        guard !isFinished else { return }
+        isFinished = true
+        close()
+        onFinish(result)
+    }
+
+    // MARK: - Dựng
+
+    private func makeView(for frozen: FrozenScreen) -> SelectionOverlayView {
+        let view = SelectionOverlayView(frozen: frozen, mode: mode)
+        view.onSelectionBegan = { [weak self] began in
+            for other in self?.views ?? [] where other !== began { other.selection = nil }
+        }
+        view.onSelectionEnded = { [weak self] source, rect in self?.selectionEnded(on: source, rect: rect) }
+        view.onCancel = { [weak self] in self?.finish(.cancelled) }
+        return view
+    }
+
+    private func makePanel(for frozen: FrozenScreen, content: NSView) -> KeyablePanel {
+        let panel = KeyablePanel(
+            contentRect: frozen.screen.frame,
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.setFrame(frozen.screen.frame, display: false)
+        panel.level = .screenSaver
+        panel.isFloatingPanel = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.hidesOnDeactivate = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isReleasedWhenClosed = false
+        panel.contentView = content
+        return panel
+    }
+
+    // MARK: - Hành vi sau khi thả chuột
+
+    private func selectionEnded(on view: SelectionOverlayView, rect: CGRect) {
+        guard SelectionGeometry.isUsable(rect) else {
+            view.selection = nil // click không kéo: bỏ vùng, vẫn mở lớp phủ
+            return
+        }
+        switch mode {
+        case .quick, .ocr:
+            finish(.region(view.screenFrozen, rect, []))
+        case .annotate, .scrolling:
+            break // giữ vùng; Task 7 (thanh công cụ) / Task 9 (chụp cuộn) xử lý tiếp
+        }
+    }
+}
