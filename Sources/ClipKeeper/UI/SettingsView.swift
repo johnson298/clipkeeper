@@ -301,6 +301,7 @@ private struct AppLabel: View {
 
 private struct PermissionSettings: View {
     @State private var trusted = PasteService.isTrusted
+    @State private var canRecordScreen = ScreenCapturer.hasPermission
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -328,8 +329,33 @@ private struct PermissionSettings: View {
             } footer: {
                 Text("System Settings → Privacy & Security → Accessibility → bật ClipKeeper.")
             }
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: canRecordScreen ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(canRecordScreen ? .green : .orange)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Ghi màn hình").font(.headline)
+                        Text(canRecordScreen
+                            ? "Đã cấp. ClipKeeper có thể chụp màn hình."
+                            : "Chưa cấp. Không có quyền này, ClipKeeper không chụp được màn hình.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if !canRecordScreen {
+                    HStack {
+                        Button("Yêu cầu quyền") { ScreenCapturer.requestPermission() }
+                        Button("Mở System Settings") { ScreenCapturer.openPermissionSettings() }
+                    }
+                }
+            } footer: {
+                Text("System Settings → Privacy & Security → Screen & System Audio Recording → bật ClipKeeper. Có thể cần mở lại app sau khi cấp.")
+            }
         }
         .formStyle(.grouped)
-        .onReceive(timer) { _ in trusted = PasteService.isTrusted }
+        .onReceive(timer) { _ in trusted = PasteService.isTrusted
+            canRecordScreen = ScreenCapturer.hasPermission
+        }
     }
 }

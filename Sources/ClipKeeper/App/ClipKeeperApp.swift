@@ -1,4 +1,5 @@
 import AppKit
+import ClipKeeperCore
 import SwiftUI
 
 @main
@@ -38,9 +39,19 @@ struct MenuBarContent: View {
         return model.stackController.isActive ? "Tắt Paste Stack (\(key))" : "Bật Paste Stack (\(key))"
     }
 
+    private static let captureActions: [HotkeyAction] = [
+        .captureScreen, .captureRegion, .captureWindow, .captureText, .quickCapture, .scrollingCapture,
+    ]
+
     var body: some View {
         Button("Mở lịch sử (\(prefs.combo(for: .togglePanel).display))") { model.togglePanel() }
         Button(stackTitle) { model.toggleStack() }
+        Divider()
+        Menu("Chụp màn hình") {
+            ForEach(Self.captureActions, id: \.self) { action in
+                Button("\(action.title) (\(prefs.combo(for: action).display))") { model.performCapture(action) }
+            }
+        }
         Divider()
         Toggle("Tạm dừng ghi clipboard", isOn: $prefs.isPaused)
         Divider()

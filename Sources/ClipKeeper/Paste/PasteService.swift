@@ -108,9 +108,12 @@ final class PasteService {
         return commit([entry])
     }
 
-    private func markedItem() -> NSPasteboardItem {
+    private func markedItem() -> NSPasteboardItem { Self.makeMarkedItem() }
+
+    /// Mục pasteboard mang marker của app (watcher bỏ qua các lần ghi có marker).
+    static func makeMarkedItem() -> NSPasteboardItem {
         let entry = NSPasteboardItem()
-        entry.setData(Data(), forType: Self.ownMarker)
+        entry.setData(Data(), forType: ownMarker)
         return entry
     }
 

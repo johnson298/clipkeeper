@@ -52,6 +52,13 @@ public enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
     case toggleStack
     case pasteNext
     case splitCopy
+    // Chụp màn hình — thêm ở cuối: thứ tự = id Carbon.
+    case captureScreen
+    case captureRegion
+    case captureWindow
+    case captureText
+    case quickCapture
+    case scrollingCapture
 
     public var id: String { rawValue }
 
@@ -61,6 +68,12 @@ public enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .toggleStack: "Bật/tắt Paste Stack"
         case .pasteNext: "Paste mục kế tiếp trong Stack"
         case .splitCopy: "Split Copy (tách dòng thành nhiều mục)"
+        case .captureScreen: "Chụp toàn màn hình"
+        case .captureRegion: "Chụp vùng & vẽ"
+        case .captureWindow: "Chụp cửa sổ"
+        case .captureText: "Chụp chữ (OCR)"
+        case .quickCapture: "Chụp vùng nhanh"
+        case .scrollingCapture: "Chụp cuộn trang"
         }
     }
 
@@ -74,6 +87,16 @@ public enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .pasteNext: HotkeyCombo(keyCode: Self.keyCodeV, modifiers: [.option, .command], key: "V")
         // Không dùng ⌘⇧C: trùng phím Inspect/DevTools của Chrome, Brave.
         case .splitCopy: HotkeyCombo(keyCode: Self.keyCodeC, modifiers: [.control, .shift, .command], key: "C")
+        case .captureScreen: Self.optionCommand(18, "1")
+        case .captureRegion: Self.optionCommand(19, "2")
+        case .captureWindow: Self.optionCommand(20, "3")
+        case .captureText: Self.optionCommand(21, "4")
+        case .quickCapture: Self.optionCommand(23, "5")
+        case .scrollingCapture: Self.optionCommand(22, "6")
         }
+    }
+
+    private static func optionCommand(_ keyCode: UInt32, _ key: String) -> HotkeyCombo {
+        HotkeyCombo(keyCode: keyCode, modifiers: [.option, .command], key: key)
     }
 }

@@ -42,4 +42,18 @@ struct HotkeyComboTests {
         let combos = HotkeyAction.allCases.map(\.defaultCombo)
         #expect(Set(combos).count == combos.count)
     }
+
+    @Test func screenshotDefaultsAreOptionCommandDigits() {
+        let expected: [(HotkeyAction, UInt32, String)] = [
+            (.captureScreen, 18, "1"), (.captureRegion, 19, "2"), (.captureWindow, 20, "3"),
+            (.captureText, 21, "4"), (.quickCapture, 23, "5"), (.scrollingCapture, 22, "6"),
+        ]
+        for (action, code, key) in expected {
+            #expect(action.defaultCombo == HotkeyCombo(keyCode: code, modifiers: [.option, .command], key: key))
+        }
+    }
+
+    @Test func allDefaultCombosAreUnique() {
+        #expect(Set(HotkeyAction.allCases.map(\.defaultCombo)).count == HotkeyAction.allCases.count)
+    }
 }

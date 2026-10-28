@@ -16,11 +16,17 @@ final class Preferences {
         static let hotkeys = "hotkeys"
         static let autoDeleteDays = "autoDeleteDays"
         static let openOnAppTab = "openOnAppTab"
+        static let screenshotFolder = "screenshotFolder"
+        static let watermark = "watermark"
+        static let annotationTool = "annotationTool"
+        static let annotationColorIndex = "annotationColorIndex"
+        static let annotationWidth = "annotationWidth"
     }
 
     static let historyLimitOptions = [200, 500, 1_000, 2_000, 5_000]
     /// 0 = không bao giờ tự xoá theo thời gian.
     static let autoDeleteOptions = [0, 7, 30, 90]
+    static let defaultScreenshotFolder = "~/Pictures/ClipKeeper"
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -31,6 +37,14 @@ final class Preferences {
     var ignoredBundleIDs: [String] { didSet { defaults.set(ignoredBundleIDs, forKey: Key.ignoredBundleIDs) } }
     var autoDeleteDays: Int { didSet { defaults.set(autoDeleteDays, forKey: Key.autoDeleteDays) } }
     var openOnAppTab: Bool { didSet { defaults.set(openOnAppTab, forKey: Key.openOnAppTab) } }
+    /// Thư mục lưu ảnh chụp (có thể chứa `~`, dùng `screenshotFolderURL` để lấy đường dẫn thật).
+    var screenshotFolder: String { didSet { defaults.set(screenshotFolder, forKey: Key.screenshotFolder) } }
+    var watermark: WatermarkSettings {
+        didSet { defaults.set(try? JSONEncoder().encode(watermark), forKey: Key.watermark) }
+    }
+    var annotationTool: AnnotationTool { didSet { defaults.set(annotationTool.rawValue, forKey: Key.annotationTool) } }
+    var annotationColorIndex: Int { didSet { defaults.set(annotationColorIndex, forKey: Key.annotationColorIndex) } }
+    var annotationWidth: StrokeWidth { didSet { defaults.set(annotationWidth.rawValue, forKey: Key.annotationWidth) } }
     var stackOrder: PasteStack<ClipItem>.Order {
         didSet { defaults.set(stackOrder.rawValue, forKey: Key.stackOrder) }
     }
@@ -52,6 +66,13 @@ final class Preferences {
             ?? CaptureSettings.defaultIgnored.sorted()
         autoDeleteDays = defaults.integer(forKey: Key.autoDeleteDays)
         openOnAppTab = defaults.bool(forKey: Key.openOnAppTab)
+        screenshotFolder = defaults.string(forKey: Key.screenshotFolder) ?? Self.defaultScreenshotFolder
+        watermark = defaults.data(forKey: Key.watermark)
+            .flatMap { try? JSONDecoder().decode(WatermarkSettings.self, from: $0) } ?? WatermarkSettings()
+        annotationTool = defaults.string(forKey: Key.annotationTool).flatMap(AnnotationTool.init) ?? .arrow
+        let colorIndex = defaults.integer(forKey: Key.annotationColorIndex)
+        annotationColorIndex = RGBAColor.palette.indices.contains(colorIndex) ? colorIndex : 0
+        annotationWidth = StrokeWidth(rawValue: defaults.integer(forKey: Key.annotationWidth)) ?? .medium
         stackOrder = defaults.string(forKey: Key.stackOrder).flatMap(PasteStack<ClipItem>.Order.init) ?? .fifo
         hotkeys = Self.loadHotkeys(defaults.data(forKey: Key.hotkeys))
     }
@@ -63,6 +84,10 @@ final class Preferences {
     /// Mốc thời gian: mục chưa ghim dùng lần cuối trước mốc này bị xoá (nil = tắt).
     func autoDeleteCutoff(now: Date = .now) -> Date? {
         autoDeleteDays > 0 ? now.addingTimeInterval(-Double(autoDeleteDays) * 86_400) : nil
+    }
+
+    var screenshotFolderURL: URL {
+        URL(fileURLWithPath: (screenshotFolder as NSString).expandingTildeInPath, isDirectory: true)
     }
 
     func combo(for action: HotkeyAction) -> HotkeyCombo {

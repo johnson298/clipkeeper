@@ -16,6 +16,8 @@ final class AppModel {
     @ObservationIgnored let panelModel: PanelViewModel
     @ObservationIgnored private let panel: PanelController
     @ObservationIgnored let pasteService: PasteService
+    @ObservationIgnored let screenshotOutput: ScreenshotOutput
+    @ObservationIgnored let captureCoordinator: CaptureCoordinator
     let stackController: PasteStackController
     @ObservationIgnored private var watcher: ClipboardWatcher?
     /// Đang chờ ⌘C của Split Copy — tạm không ghi lịch sử từ watcher.
@@ -38,9 +40,13 @@ final class AppModel {
         panel = PanelController(model: panelModel, imageURL: { store.imageURL(for: $0) })
         pasteService = PasteService(store: store)
         stackController = PasteStackController(pasteService: pasteService)
+        let output = ScreenshotOutput(store: store, prefs: prefs, onHistoryChanged: { AppModel.shared.historyChanged() })
+        screenshotOutput = output
+        captureCoordinator = CaptureCoordinator(output: output)
         panelModel.onPaste = { [weak self] item, mode in self?.paste(item, mode: mode) }
         panelModel.onHistoryChanged = { [weak self] in self?.historyChanged() }
         panelModel.onPasteText = { [weak self] text in self?.pasteNewText(text) }
+        panelModel.onCombineImages = { [weak self] items, layout in self?.combineImages(items, layout: layout) }
     }
 
     /// `CLIPKEEPER_DATA_DIR` cho phép chạy với dữ liệu riêng (test UI không đụng lịch sử thật).
@@ -104,6 +110,8 @@ final class AppModel {
         case .toggleStack: toggleStack()
         case .pasteNext: pasteNextInStack()
         case .splitCopy: splitCopy()
+        case .captureScreen, .captureRegion, .captureWindow, .captureText, .quickCapture, .scrollingCapture:
+            performCapture(action)
         }
     }
 
