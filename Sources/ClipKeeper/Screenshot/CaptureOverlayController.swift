@@ -120,12 +120,10 @@ final class CaptureOverlayController {
             return
         }
         switch mode {
-        case .quick, .ocr:
+        case .quick, .ocr, .scrolling:
             finish(.region(view.screenFrozen, rect, []))
         case .annotate:
             attachInteraction(to: view)
-        case .scrolling:
-            break // giữ vùng; Task 9 (chụp cuộn) xử lý tiếp
         }
     }
 

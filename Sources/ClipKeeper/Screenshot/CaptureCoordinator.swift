@@ -11,6 +11,7 @@ final class CaptureCoordinator {
     private var isCapturing = false
     private var overlay: CaptureOverlayController?
     private var windowPicker: WindowPickerController?
+    private var scrollSession: ScrollCaptureSession?
 
     init(output: ScreenshotOutput, prefs: Preferences) {
         self.output = output
@@ -36,9 +37,7 @@ final class CaptureCoordinator {
         case .quickCapture: startOverlay(mode: .quick)
         case .captureText: startOverlay(mode: .ocr)
         case .captureWindow: startWindowPicker()
-        // Stub — Task 9 thay thế.
-        case .scrollingCapture:
-            ToastCenter.shared.show("Sắp có")
+        case .scrollingCapture: startOverlay(mode: .scrolling)
         default: break
         }
     }
@@ -136,12 +135,40 @@ final class CaptureCoordinator {
         switch result {
         case .cancelled:
             isCapturing = false // huỷ: im lặng
+        case let .region(frozen, rect, _) where mode == .scrolling:
+            startScrollSession(on: frozen.screen, rect: rect)
         case let .region(frozen, rect, annotations):
             guard let cropped = compose(frozen, rect, annotations) else { return }
             regionFinished(cropped, mode: mode)
         case let .action(action, frozen, rect, annotations):
             guard let image = compose(frozen, rect, annotations) else { return }
             perform(action, image: image, frozen: frozen, rect: rect)
+        }
+    }
+
+    // MARK: - Chụp cuộn (⌥⌘6)
+
+    /// `isCapturing` giữ true suốt phiên, tới khi `finished` chạy.
+    private func startScrollSession(on screen: NSScreen, rect: CGRect) {
+        let session = ScrollCaptureSession(screen: screen, rect: rect) { [weak self] outcome in
+            self?.scrollFinished(outcome)
+        }
+        scrollSession = session
+        session.start()
+    }
+
+    private func scrollFinished(_ outcome: ScrollCaptureOutcome) {
+        scrollSession = nil // viền + HUD đã đóng trước khi gọi về đây
+        defer { isCapturing = false }
+        switch outcome {
+        case .cancelled:
+            break
+        case let .failed(error):
+            reportFailure("Không chụp cuộn được", error)
+        case let .image(image):
+            if output.copy(output.finalize(image)) {
+                ToastCenter.shared.show("Đã copy ảnh cuộn \(image.height) px", symbol: "checkmark.circle.fill")
+            }
         }
     }
 
