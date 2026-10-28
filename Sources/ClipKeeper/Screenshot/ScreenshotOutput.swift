@@ -92,8 +92,9 @@ final class ScreenshotOutput {
         }
     }
 
-    /// In ảnh, vừa khít trang.
+    /// In ảnh, vừa khít trang. Hộp thoại in cần app mình active; in xong trả focus lại app trước đó.
     func print(_ image: CGImage) {
+        let previous = NSWorkspace.shared.frontmostApplication
         let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         let info = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo.shared
         info.isHorizontallyCentered = true
@@ -106,7 +107,10 @@ final class ScreenshotOutput {
         view.image = nsImage
         view.imageScaling = .scaleProportionallyUpOrDown
         NSApp.activate(ignoringOtherApps: true)
-        NSPrintOperation(view: view, printInfo: info).run()
+        NSPrintOperation(view: view, printInfo: info).run() // modal: trả về khi hộp thoại in đóng
+        if let previous, previous != NSRunningApplication.current {
+            previous.activate()
+        }
     }
 
     /// Ghép các ảnh trong lịch sử thành một ảnh mới (nền xử lý ngoài main actor) và chèn vào lịch sử.
