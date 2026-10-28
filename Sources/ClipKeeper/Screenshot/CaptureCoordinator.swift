@@ -75,12 +75,16 @@ final class CaptureCoordinator {
 
     private func overlayFinished(_ result: OverlayResult, mode: OverlayMode) {
         overlay = nil
-        guard case let .region(frozen, rect, annotations) = result,
-              let cropped = ScreenshotComposer.compose(
-                  source: frozen.image, sourceScale: frozen.scale, selection: rect,
-                  annotations: annotations, watermark: nil, watermarkImage: nil)
+        guard case let .region(frozen, rect, annotations) = result else {
+            isCapturing = false // huỷ: im lặng
+            return
+        }
+        guard let cropped = ScreenshotComposer.compose(
+            source: frozen.image, sourceScale: frozen.scale, selection: rect,
+            annotations: annotations, watermark: nil, watermarkImage: nil)
         else {
             isCapturing = false
+            reportFailure("Không cắt được vùng chọn", ScreenCaptureError.noImage)
             return
         }
         switch mode {

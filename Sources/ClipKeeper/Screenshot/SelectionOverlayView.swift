@@ -6,6 +6,15 @@ import ClipKeeperCore
 ///
 /// Điểm cắm cho Task 7/9: thêm subview (thanh công cụ) trực tiếp vào view này;
 /// `annotationDrawer` vẽ nét chú thích (đã clip theo vùng chọn); `mouseInterceptor` nhận chuột bấm trong vùng chọn.
+/// Hook chuột đầy đủ cho Task 7 (vẽ nét): điểm theo toạ độ view.
+@MainActor
+protocol OverlayMouseInterceptor: AnyObject {
+    /// true = đã nhận cú bấm (sẽ nhận tiếp dragged/ended), thay vì bắt đầu vùng chọn mới.
+    func mouseBegan(_ event: NSEvent, at point: CGPoint) -> Bool
+    func mouseDragged(_ event: NSEvent, to point: CGPoint)
+    func mouseEnded(_ event: NSEvent, at point: CGPoint)
+}
+
 final class SelectionOverlayView: NSView {
     private enum Style {
         static let dimAlpha: CGFloat = 0.45
@@ -26,7 +35,6 @@ final class SelectionOverlayView: NSView {
     var selection: CGRect? {
         didSet {
             needsDisplay = true
-            window?.invalidateCursorRects(for: self)
         }
     }
 
@@ -36,8 +44,10 @@ final class SelectionOverlayView: NSView {
     var onCancel: (() -> Void)?
     /// Vẽ chú thích (Task 7), toạ độ như view, đã clip theo vùng chọn.
     var annotationDrawer: ((CGRect) -> Void)?
-    /// Trả true nếu đã xử lý cú bấm trong vùng chọn (chế độ annotate), thay vì bắt đầu vùng chọn mới.
-    var mouseInterceptor: ((NSEvent, CGPoint) -> Bool)?
+    /// Nhận chuột trong vùng chọn (chế độ annotate): `began` trả true thì mọi drag/up sau đó cũng chuyển cho nó.
+    var mouseInterceptor: OverlayMouseInterceptor?
+    private var isIntercepting = false
+    private var resizeStartRect: CGRect?
 
     var screenFrozen: FrozenScreen { frozen }
     private var showsHandles: Bool { mode == .annotate }
@@ -117,14 +127,23 @@ final class SelectionOverlayView: NSView {
 
     // MARK: - Con trỏ
 
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .crosshair)
-        guard showsHandles, let selection else { return }
-        let half = Style.handleTolerance
-        for handle in SelectionHandle.allCases {
-            let c = handleCenter(handle, of: selection)
-            let rect = CGRect(x: c.x - half, y: c.y - half, width: half * 2, height: half * 2).intersection(bounds)
-            addCursorRect(rect, cursor: Self.cursor(for: handle))
+    // Tracking area (activeAlways) thay cho cursor rect: app không active / panel không key vẫn đổi con trỏ.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: bounds, options: [.activeAlways, .mouseMoved, .cursorUpdate, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) { updateCursor(at: convert(event.locationInWindow, from: nil)) }
+    override func cursorUpdate(with event: NSEvent) { updateCursor(at: convert(event.locationInWindow, from: nil)) }
+
+    private func updateCursor(at point: CGPoint) {
+        if showsHandles, let selection,
+           let handle = SelectionGeometry.handle(at: point, of: selection, tolerance: Style.handleTolerance) {
+            Self.cursor(for: handle).set()
+        } else {
+            NSCursor.crosshair.set()
         }
     }
 
@@ -158,9 +177,13 @@ final class SelectionOverlayView: NSView {
         if showsHandles, let selection {
             if let handle = SelectionGeometry.handle(at: p, of: selection, tolerance: Style.handleTolerance) {
                 resizingHandle = handle
+                resizeStartRect = selection
                 return
             }
-            if selection.contains(p), mouseInterceptor?(event, p) == true { return }
+            if selection.contains(p), mouseInterceptor?.mouseBegan(event, at: p) == true {
+                isIntercepting = true
+                return
+            }
         }
         onSelectionBegan?(self)
         dragOrigin = p
@@ -169,15 +192,23 @@ final class SelectionOverlayView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if let handle = resizingHandle, let selection {
-            self.selection = SelectionGeometry.resize(selection, handle: handle, to: p, within: bounds)
+        if isIntercepting {
+            mouseInterceptor?.mouseDragged(event, to: p)
+        } else if let handle = resizingHandle, let start = resizeStartRect {
+            // Luôn resize từ rect lúc bắt đầu kéo để kéo vượt cạnh đối diện không bị lệch.
+            self.selection = SelectionGeometry.resize(start, handle: handle, to: p, within: bounds)
         } else if let dragOrigin {
             selection = SelectionGeometry.rect(from: dragOrigin, to: p, within: bounds)
         }
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { dragOrigin = nil; resizingHandle = nil }
+        defer { dragOrigin = nil; resizingHandle = nil; resizeStartRect = nil }
+        if isIntercepting {
+            isIntercepting = false
+            mouseInterceptor?.mouseEnded(event, at: convert(event.locationInWindow, from: nil))
+            return
+        }
         guard dragOrigin != nil || resizingHandle != nil, let selection else { return }
         onSelectionEnded?(self, selection)
     }

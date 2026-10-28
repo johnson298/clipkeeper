@@ -49,7 +49,7 @@ final class CaptureOverlayController {
         panels[keyIndex].makeFirstResponder(views[keyIndex])
     }
 
-    func close() {
+    private func close() {
         for panel in panels {
             panel.orderOut(nil)
             panel.contentView = nil
@@ -87,7 +87,6 @@ final class CaptureOverlayController {
         )
         panel.setFrame(frozen.screen.frame, display: false)
         panel.level = .screenSaver
-        panel.isFloatingPanel = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
