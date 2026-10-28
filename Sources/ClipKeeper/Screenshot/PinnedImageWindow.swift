@@ -66,8 +66,11 @@ final class PinnedImageWindow: NSPanel {
             Self.logger.error("Ảnh ghim: chưa có ScreenshotOutput")
             return
         }
-        if output.copy(output.finalize(image)) {
-            ToastCenter.shared.show("Đã copy ảnh", symbol: "checkmark.circle.fill")
+        let image = self.image
+        Task {
+            if await output.copy(image) {
+                ToastCenter.shared.show("Đã copy ảnh", symbol: "checkmark.circle.fill")
+            }
         }
     }
 

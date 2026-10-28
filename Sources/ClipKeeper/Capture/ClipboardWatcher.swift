@@ -58,6 +58,7 @@ struct RawPasteboard: Sendable {
         let types = Set((pb.types ?? []).map(\.rawValue))
         let fileURLs = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let hasFiles = !fileURLs.isEmpty
+        let png = hasFiles ? nil : pb.data(forType: .png)
         let front = NSWorkspace.shared.frontmostApplication
         return RawPasteboard(
             changeCount: pb.changeCount,
@@ -65,8 +66,10 @@ struct RawPasteboard: Sendable {
             string: pb.string(forType: .string),
             rtf: pb.data(forType: .rtf),
             html: pb.data(forType: .html),
-            png: hasFiles ? nil : pb.data(forType: .png),
-            tiff: hasFiles ? nil : pb.data(forType: .tiff),
+            png: png,
+            // Có PNG thì không cần TIFF (snapshot dùng `png ?? tiff`); đọc TIFF sẽ buộc nguồn TIFF lười
+            // (ảnh chụp của chính app) mã hoá ngay trên main thread.
+            tiff: hasFiles || png != nil ? nil : pb.data(forType: .tiff),
             fileURLs: fileURLs,
             bundleID: front?.bundleIdentifier,
             appName: front?.localizedName

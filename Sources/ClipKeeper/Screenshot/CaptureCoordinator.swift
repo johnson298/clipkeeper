@@ -51,7 +51,7 @@ final class CaptureCoordinator {
             defer { isCapturing = false }
             do {
                 let frozen = try await ScreenCapturer.captureScreen(containing: point)
-                if output.copy(output.finalize(frozen.image)) {
+                if await output.copy(frozen.image) {
                     ToastCenter.shared.show("Đã copy ảnh màn hình", symbol: "checkmark.circle.fill")
                 }
             } catch {
@@ -91,7 +91,7 @@ final class CaptureCoordinator {
                 defer { isCapturing = false }
                 do {
                     let image = try await ScreenCapturer.captureWindow(window)
-                    if output.copy(output.finalize(image)) {
+                    if await output.copy(image) {
                         ToastCenter.shared.show("Đã copy cửa sổ \(appName)", symbol: "checkmark.circle.fill")
                     }
                 } catch {
@@ -103,7 +103,7 @@ final class CaptureCoordinator {
                 defer { isCapturing = false }
                 do {
                     let frozen = try await ScreenCapturer.captureScreen(containing: point)
-                    if output.copy(output.finalize(frozen.image)) {
+                    if await output.copy(frozen.image) {
                         ToastCenter.shared.show("Đã copy ảnh màn hình", symbol: "checkmark.circle.fill")
                     }
                 } catch {
@@ -161,16 +161,14 @@ final class CaptureCoordinator {
 
     private func scrollFinished(_ outcome: ScrollCaptureOutcome) {
         scrollSession = nil // viền + HUD đã đóng trước khi gọi về đây
-        defer { isCapturing = false }
         switch outcome {
         case .cancelled:
-            break
+            isCapturing = false
         case let .failed(error):
+            isCapturing = false
             reportFailure("Không chụp cuộn được", error)
         case let .image(image):
-            if output.copy(output.finalize(image)) {
-                ToastCenter.shared.show("Đã copy ảnh cuộn \(image.height) px", symbol: "checkmark.circle.fill")
-            }
+            copyImage(image, successMessage: "Đã copy ảnh cuộn \(image.height) px")
         }
     }
 
@@ -186,14 +184,21 @@ final class CaptureCoordinator {
         return image
     }
 
+    /// Copy ảnh (watermark + mã hoá ngoài main trong `output.copy`), toast chỉ khi thành công; xong thì tắt `isCapturing`.
+    private func copyImage(_ image: CGImage, successMessage: String) {
+        Task {
+            defer { isCapturing = false }
+            if await output.copy(image) {
+                ToastCenter.shared.show(successMessage, symbol: "checkmark.circle.fill")
+            }
+        }
+    }
+
     /// ⌥⌘2: copy/lưu/in đi qua watermark; ghim dùng ảnh thô, không vào lịch sử.
     private func perform(_ action: OverlayAction, image: CGImage, frozen: FrozenScreen, rect: CGRect) {
         switch action {
         case .copy:
-            if output.copy(output.finalize(image)) {
-                ToastCenter.shared.show("Đã copy ảnh", symbol: "checkmark.circle.fill")
-            }
-            isCapturing = false
+            copyImage(image, successMessage: "Đã copy ảnh")
         case .save:
             output.save(output.finalize(image))
             isCapturing = false
@@ -213,10 +218,7 @@ final class CaptureCoordinator {
     private func regionFinished(_ cropped: CGImage, mode: OverlayMode) {
         switch mode {
         case .quick:
-            if output.copy(output.finalize(cropped)) {
-                ToastCenter.shared.show("Đã copy ảnh", symbol: "checkmark.circle.fill")
-            }
-            isCapturing = false
+            copyImage(cropped, successMessage: "Đã copy ảnh")
         case .ocr:
             recognizeText(in: cropped)
         default:
@@ -233,7 +235,7 @@ final class CaptureCoordinator {
                     ToastCenter.shared.show("Không tìm thấy chữ", symbol: "text.magnifyingglass")
                     return
                 }
-                if output.copy(text: text) {
+                if await output.copy(text: text) {
                     ToastCenter.shared.show("Đã copy \(text.count) ký tự", symbol: "checkmark.circle.fill")
                 }
             } catch {

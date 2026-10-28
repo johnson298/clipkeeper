@@ -58,9 +58,12 @@ public struct ScrollStitcher {
         }
     }
 
+    /// Dựng ảnh từ thân + footer, chép thẳng vào một bộ đệm cấp sẵn (không tạo bản nối `body + footer` trung gian).
     public func makeImage() -> CGImage? {
         guard height > 0 else { return nil }
-        let data = Data(body + footer)
+        var data = Data(capacity: body.count + footer.count)
+        data.append(contentsOf: body)
+        data.append(contentsOf: footer)
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         return CGImage(
             width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
