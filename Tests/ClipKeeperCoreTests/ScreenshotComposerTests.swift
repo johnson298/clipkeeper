@@ -197,6 +197,65 @@ struct ScreenshotComposerTests {
         #expect(ScreenshotComposer.pngData(plain) != ScreenshotComposer.pngData(marked))
     }
 
+    @Test func watermarkSizesFollowShortestSide() {
+        // Chữ ≈ 4%, logo ≈ 10% cạnh ngắn; chữ tối thiểu 12 px.
+        let tall = ScreenshotComposer.watermarkBaseSizes(canvas: CGSize(width: 400, height: 20_000))
+        #expect(tall.fontSize == 16 && tall.logoHeight == 40)
+        let strip = ScreenshotComposer.watermarkBaseSizes(canvas: CGSize(width: 4_000, height: 100))
+        #expect(strip.fontSize == 12 && strip.logoHeight == 10)
+        let normal = ScreenshotComposer.watermarkBaseSizes(canvas: CGSize(width: 1_000, height: 500))
+        #expect(normal.fontSize == 20 && normal.logoHeight == 50)
+    }
+
+    /// Ảnh đen `w`×`h`.
+    private func black(_ w: Int, _ h: Int) -> CGImage {
+        let ctx = makeContext(w, h)
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()!
+    }
+
+    /// Khung bao các pixel sáng (chữ watermark trắng), gốc trên-trái; nil nếu không có.
+    private func brightBounds(_ image: CGImage) -> CGRect? {
+        let ctx = makeContext(image.width, image.height)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let data = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1
+        for y in 0..<image.height {
+            for x in 0..<image.width where data[y * ctx.bytesPerRow + x * 4] > 128 {
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= 0 else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+    }
+
+    private func textWatermark(_ text: String) -> WatermarkSettings {
+        var settings = WatermarkSettings()
+        settings.isEnabled = true
+        settings.text = text
+        settings.opacity = 1
+        return settings
+    }
+
+    @Test func tallScrollCaptureGetsSmallWatermarkInsideCanvas() throws {
+        // Ảnh cuộn rất cao: cỡ chữ theo cạnh ngắn (200 → 12 px), không phải chiều cao (4000 → 160 px).
+        let out = ScreenshotComposer.applyWatermark(to: black(200, 4_000), settings: textWatermark("ClipKeeper"), logo: nil)
+        let box = try #require(brightBounds(out))
+        #expect(box.height < 20)
+        #expect(box.minX >= 15 && box.maxX <= 185)
+        #expect(box.maxY <= 4_000 - 15)
+    }
+
+    @Test func wideStripShrinksWatermarkToFit() throws {
+        // Dải thấp và hẹp, chữ dài: thu nhỏ để không tràn quá lề trái/phải.
+        let out = ScreenshotComposer.applyWatermark(
+            to: black(160, 60), settings: textWatermark("© ClipKeeper — watermark dài"), logo: nil)
+        let box = try #require(brightBounds(out))
+        #expect(box.minX >= 15 && box.maxX <= 145)
+        #expect(box.minY >= 0 && box.maxY <= 60)
+    }
+
     // MARK: - File namer
 
     @Test func fileNameFormat() throws {

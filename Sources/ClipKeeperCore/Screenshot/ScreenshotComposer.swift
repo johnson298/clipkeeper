@@ -34,6 +34,10 @@ public struct WatermarkSettings: Codable, Equatable, Sendable {
 public enum ScreenshotComposer {
     private static let watermarkMargin: CGFloat = 16
     private static let logoGap: CGFloat = 8
+    private static let minWatermarkFontSize: CGFloat = 12
+    private static let watermarkFontRatio: CGFloat = 0.04
+    private static let watermarkLogoRatio: CGFloat = 0.1
+    private static let maxFitPasses = 4
 
     /// Cắt `selection` (điểm, gốc trên-trái) từ `source` (pixel, `sourceScale` pixel/điểm), vẽ nét và watermark (nếu bật).
     /// Kích thước kết quả = round(selection.size × sourceScale). Trả nil nếu vùng chọn không dùng được.
@@ -67,30 +71,19 @@ public enum ScreenshotComposer {
     /// Đóng watermark lên `image` (toạ độ pixel của ảnh). Tắt hoặc không có nội dung thì trả nguyên ảnh.
     public static func applyWatermark(to image: CGImage, settings: WatermarkSettings, logo: CGImage?) -> CGImage {
         let text = settings.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canvas = CGSize(width: image.width, height: image.height)
         guard settings.isEnabled, !text.isEmpty || logo != nil,
+              let layout = fittedWatermarkLayout(text: text, logo: logo, canvas: canvas),
               let ctx = makeContext(width: image.width, height: image.height) else { return image }
 
-        let canvas = CGSize(width: image.width, height: image.height)
         ctx.draw(image, in: CGRect(origin: .zero, size: canvas))
         // Chuyển sang gốc trên-trái.
         ctx.translateBy(x: 0, y: canvas.height)
         ctx.scaleBy(x: 1, y: -1)
         ctx.setAlpha(CGFloat(min(max(settings.opacity, 0), 1)))
 
-        let fontSize = max(12, canvas.height * 0.04)
-        let font = CTFontCreateUIFontForLanguage(.system, fontSize, nil) ?? CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
-        let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-        let attrs: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): white,
-        ]
-        let line = text.isEmpty ? nil : CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
-        let textBounds = line.map { CTLineGetBoundsWithOptions($0, []) } ?? .zero
-
-        let logoHeight = canvas.height * 0.1
-        let logoSize = logo.map { CGSize(width: logoHeight * CGFloat($0.width) / CGFloat(max($0.height, 1)), height: logoHeight) } ?? .zero
-        let gap = (logo != nil && line != nil) ? logoGap : 0
-        let content = CGSize(width: logoSize.width + gap + textBounds.width, height: max(logoSize.height, textBounds.height))
+        let line = layout.line, textBounds = layout.textBounds, logoSize = layout.logoSize
+        let gap = layout.gap, content = layout.content
         let frame = watermarkFrame(contentSize: content, canvas: canvas, position: settings.position, margin: watermarkMargin)
 
         var x = frame.minX
@@ -114,6 +107,59 @@ public enum ScreenshotComposer {
             ctx.restoreGState()
         }
         return ctx.makeImage() ?? image
+    }
+
+    /// Cỡ chữ / chiều cao logo gốc theo **cạnh ngắn** của ảnh (ảnh cuộn rất cao không làm watermark khổng lồ):
+    /// chữ ≈ 4% (tối thiểu 12 px), logo ≈ 10%.
+    public static func watermarkBaseSizes(canvas: CGSize) -> (fontSize: CGFloat, logoHeight: CGFloat) {
+        let side = min(canvas.width, canvas.height)
+        return (max(minWatermarkFontSize, side * watermarkFontRatio), side * watermarkLogoRatio)
+    }
+
+    private struct WatermarkLayout {
+        let line: CTLine?
+        let textBounds: CGRect
+        let logoSize: CGSize
+        let gap: CGFloat
+        var content: CGSize {
+            CGSize(width: logoSize.width + gap + textBounds.width, height: max(logoSize.height, textBounds.height))
+        }
+    }
+
+    /// Bố cục watermark vừa khung canvas trừ lề: quá rộng/cao thì thu nhỏ cả chữ, logo, khoảng cách
+    /// (có thể xuống dưới 12 px). Nil nếu canvas nhỏ hơn hai lần lề.
+    private static func fittedWatermarkLayout(text: String, logo: CGImage?, canvas: CGSize) -> WatermarkLayout? {
+        let available = CGSize(width: canvas.width - 2 * watermarkMargin, height: canvas.height - 2 * watermarkMargin)
+        guard available.width > 0, available.height > 0 else { return nil }
+        let base = watermarkBaseSizes(canvas: canvas)
+        var scale: CGFloat = 1
+        var layout = watermarkLayout(text: text, logo: logo, fontSize: base.fontSize, logoHeight: base.logoHeight, gapScale: 1)
+        // Bề rộng chữ gần tỉ lệ cỡ chữ nhưng không tuyệt đối (hinting) — lặp vài lượt cho chắc.
+        for _ in 0..<maxFitPasses {
+            let content = layout.content
+            guard content.width > 0, content.height > 0 else { return layout }
+            let fit = min(available.width / content.width, available.height / content.height)
+            guard fit < 1 else { return layout }
+            scale *= fit * 0.98
+            layout = watermarkLayout(text: text, logo: logo, fontSize: base.fontSize * scale,
+                                     logoHeight: base.logoHeight * scale, gapScale: scale)
+        }
+        return layout
+    }
+
+    private static func watermarkLayout(text: String, logo: CGImage?, fontSize: CGFloat, logoHeight: CGFloat,
+                                        gapScale: CGFloat) -> WatermarkLayout {
+        let font = CTFontCreateUIFontForLanguage(.system, fontSize, nil) ?? CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
+        let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        let attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): white,
+        ]
+        let line = text.isEmpty ? nil : CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        let textBounds = line.map { CTLineGetBoundsWithOptions($0, []) } ?? .zero
+        let logoSize = logo.map { CGSize(width: logoHeight * CGFloat($0.width) / CGFloat(max($0.height, 1)), height: logoHeight) } ?? .zero
+        let gap = (logo != nil && line != nil) ? logoGap * gapScale : 0
+        return WatermarkLayout(line: line, textBounds: textBounds, logoSize: logoSize, gap: gap)
     }
 
     /// Khung watermark trong canvas hệ gốc trên-trái, cách mép `margin`; `.center` căn giữa hai chiều.
