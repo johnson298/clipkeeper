@@ -166,6 +166,85 @@ struct ScrollStitcherTests {
         #expect(s.makeImage()?.height == 200)
     }
 
+    // MARK: - Khung nhiễu (caret, hover, thanh cuộn overlay)
+
+    private static let noiseColor: (UInt8, UInt8, UInt8) = (1, 254, 128)
+    private static let thumbColor: (UInt8, UInt8, UInt8) = (60, 60, 60)
+    private static let scrollbarWidth = 6
+
+    /// Khung trang tại `y`; các hàng khung trong `noisy` bị tô màu nhiễu (caret nhấp nháy / hover dưới con trỏ),
+    /// `thumb` (hàng khung) vẽ thanh cuộn ở `scrollbarWidth` cột phải.
+    private func noisyFrame(y: Int, noisy: Set<Int> = [], thumb: Range<Int>? = nil) -> CGImage {
+        let w = Self.width
+        var bytes = [UInt8](repeating: 255, count: w * Self.frameHeight * 4)
+        for row in 0..<Self.frameHeight {
+            let base = noisy.contains(row) ? Self.noiseColor : Self.color(y + row)
+            for x in 0..<w {
+                let isThumb = thumb?.contains(row) == true && x >= w - Self.scrollbarWidth
+                let c = isThumb ? Self.thumbColor : base
+                let o = (row * w + x) * 4
+                bytes[o] = c.0; bytes[o + 1] = c.1; bytes[o + 2] = c.2
+            }
+        }
+        let provider = CGDataProvider(data: Data(bytes) as CFData)!
+        return CGImage(width: w, height: Self.frameHeight, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    }
+
+    @Test func fewNoisyRowsInsideOverlapStillMatch() throws {
+        // Caret nhấp nháy: vài hàng trong vùng chồng khác nhau giữa hai khung.
+        var s = ScrollStitcher()
+        _ = s.add(noisyFrame(y: 0, noisy: Set(100..<104)))
+        try #require(s.add(noisyFrame(y: 50)) == .appended(rows: 50))
+        let img = try #require(s.makeImage())
+        try #require(img.height == 250)
+        for row in 200..<250 { #expect(rowColor(img, row) == expected(row), "hàng \(row)") }
+    }
+
+    @Test func hoverHighlightChangingUnderCursorStillMatches() {
+        // Con trỏ đứng yên ở hàng khung 90…: khung trước tô mục A, khung sau tô mục B (≈8% vùng chồng khác).
+        var s = ScrollStitcher()
+        _ = s.add(noisyFrame(y: 0, noisy: Set(90..<96)))
+        #expect(s.add(noisyFrame(y: 50, noisy: Set(90..<96))) == .appended(rows: 50))
+        #expect(s.add(noisyFrame(y: 100, noisy: Set(90..<96))) == .appended(rows: 50))
+        #expect(s.height == 300)
+    }
+
+    @Test func noisyUnchangedFrameIsUnchanged() {
+        var s = ScrollStitcher()
+        _ = s.add(noisyFrame(y: 0))
+        #expect(s.add(noisyFrame(y: 0, noisy: Set(120..<124))) == .unchanged)
+        #expect(s.height == 200)
+    }
+
+    @Test func movingOverlayScrollbarIsIgnored() throws {
+        // Thanh cuộn overlay ở mép phải chạy theo trang: không được làm mọi hàng chồng khác nhau.
+        var s = ScrollStitcher(ignoredTrailingColumns: Self.scrollbarWidth)
+        _ = s.add(noisyFrame(y: 0, thumb: 0..<40))
+        try #require(s.add(noisyFrame(y: 50, thumb: 17..<57)) == .appended(rows: 50))
+        try #require(s.add(noisyFrame(y: 100, thumb: 33..<73)) == .appended(rows: 50))
+        let img = try #require(s.makeImage())
+        try #require(img.height == 300)
+        // Ảnh vẫn giữ nguyên cột thanh cuộn (chỉ bỏ khỏi phép so khớp); cột trái đúng nội dung trang.
+        for row in 0..<300 { #expect(rowColor(img, row) == expected(row), "hàng \(row)") }
+    }
+
+    @Test func movingScrollbarWithoutIgnoredColumnsIsNoMatch() {
+        var s = ScrollStitcher()
+        _ = s.add(noisyFrame(y: 0, thumb: 0..<40))
+        #expect(s.add(noisyFrame(y: 50, thumb: 17..<57)) == .noMatch)
+    }
+
+    @Test func tolerantMatchPrefersBestAlignmentOverSmallestOffset() {
+        // Trang thưa: hầu hết hàng trống nên lệch sai (dy nhỏ) cũng "gần khớp"; phải chọn lệch thật (dy = 30).
+        let page = (0..<200).map { $0 % 50 == 0 ? UInt64(1000 + $0) : 0 }
+        var next = Array(page[30..<130])
+        next[30] = 999_999 // nhiễu trong vùng chồng: không còn khớp tuyệt đối
+        #expect(ScrollStitcher.scrollOffset(previous: Array(page[0..<100]), next: next, minOverlap: 25) == 30)
+    }
+
     // MARK: - Hàm nội bộ
 
     @Test func rowHashesDistinguishRowsAndMatchAcrossFrames() {

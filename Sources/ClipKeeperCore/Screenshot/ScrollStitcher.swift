@@ -2,8 +2,10 @@ import CoreGraphics
 import Foundation
 
 /// Ghép các khung chụp liên tiếp (người dùng cuộn tay) thành một ảnh dài.
-/// Mỗi khung so với khung **trước**: bỏ header/footer cố định, tìm độ lệch cuộn nhỏ nhất khớp,
+/// Mỗi khung so với khung **trước**: bỏ header/footer cố định, tìm độ lệch cuộn khớp,
 /// rồi nối dải hàng mới vào sau phần thân. Ảnh chỉ được dựng một lần ở `makeImage()`.
+/// So khớp chịu sai: caret nhấp nháy, hover dưới con trỏ đứng yên… làm vài hàng chồng khác nhau,
+/// nên chỉ cần ≥ `matchRatio` số hàng chồng khớp; thanh cuộn overlay ở mép phải bị loại khỏi phép băm.
 public struct ScrollStitcher {
     public enum AddResult: Equatable, Sendable {
         case first, appended(rows: Int), unchanged, noMatch, reachedLimit
@@ -11,8 +13,13 @@ public struct ScrollStitcher {
 
     private static let bytesPerPixel = 4
 
+    /// Tỉ lệ hàng chồng tối thiểu phải khớp. 0,9 (không phải 0,96) vì hover đổi mục dưới con trỏ đứng yên
+    /// làm khác ~2 × chiều cao một mục (vd. 2 × 60 px trên ~1.500 hàng chồng ≈ 8%).
+    static let defaultMatchRatio = 0.9
+
     private let maxHeight: Int
     private let minOverlap: Int
+    private let ignoredTrailingColumns: Int
     private var width = 0
     private var frameHeight = 0
     /// Byte RGBA các hàng thân (đã loại header lặp và footer của khung cuối).
@@ -24,9 +31,11 @@ public struct ScrollStitcher {
     private var previousHashes = [UInt64]()
     private var isFull = false
 
-    public init(maxHeight: Int = 20_000, minOverlap: Int = 24) {
+    /// `ignoredTrailingColumns`: số cột pixel ở mép phải bỏ khỏi phép băm hàng (thanh cuộn overlay chạy theo trang).
+    public init(maxHeight: Int = 20_000, minOverlap: Int = 24, ignoredTrailingColumns: Int = 0) {
         self.maxHeight = maxHeight
         self.minOverlap = minOverlap
+        self.ignoredTrailingColumns = max(0, ignoredTrailingColumns)
     }
 
     /// Chiều cao (pixel) ảnh ghép hiện tại: thân + footer.
@@ -38,7 +47,7 @@ public struct ScrollStitcher {
         if previousHashes.isEmpty { return addFirst(frame, pixels) }
         guard frame.width == width, frame.height == frameHeight else { return .noMatch }
 
-        let hashes = Self.rowHashes(pixels, width: width, height: frameHeight)
+        let hashes = rowHashes(pixels)
         switch Self.analyze(previous: previousHashes, next: hashes, minOverlap: minOverlap) {
         case .unchanged:
             return .unchanged
@@ -70,7 +79,7 @@ public struct ScrollStitcher {
         bodyRows = frameHeight
         footer = []
         footerRows = 0
-        previousHashes = Self.rowHashes(pixels, width: width, height: frameHeight)
+        previousHashes = rowHashes(pixels)
         return .first
     }
 
@@ -114,8 +123,11 @@ public struct ScrollStitcher {
         case unchanged, noMatch, scrolled(dy: Int, footer: Int)
     }
 
-    /// Phân tích hai khung cùng kích thước: header/footer cố định rồi độ lệch cuộn nhỏ nhất khớp.
-    static func analyze(previous: [UInt64], next: [UInt64], minOverlap: Int) -> Analysis {
+    /// Phân tích hai khung cùng kích thước: header/footer cố định (khớp tuyệt đối) rồi độ lệch cuộn.
+    /// Ưu tiên độ lệch nhỏ nhất khớp tuyệt đối; không có thì lấy độ lệch có tỉ lệ hàng khớp cao nhất (≥ `matchRatio`,
+    /// hoà thì lệch nhỏ hơn). Khung gần như đứng yên (≥ `matchRatio` hàng trùng tại chỗ) là `.unchanged`.
+    static func analyze(previous: [UInt64], next: [UInt64], minOverlap: Int,
+                        matchRatio: Double = defaultMatchRatio) -> Analysis {
         let h = previous.count
         guard h == next.count, h > 0 else { return .noMatch }
         var header = 0
@@ -124,14 +136,42 @@ public struct ScrollStitcher {
         while footer < h - header, previous[h - 1 - footer] == next[h - 1 - footer] { footer += 1 }
         if header + footer >= h { return .unchanged }
 
-        let bandEnd = h - footer
-        let maxDy = (bandEnd - header) - minOverlap
-        guard maxDy >= 1 else { return .noMatch }
-        for dy in 1...maxDy
-        where next[header..<(bandEnd - dy)] == previous[(header + dy)..<bandEnd] {
+        let band = header..<(h - footer)
+        let maxDy = band.count - minOverlap
+        if maxDy >= 1, let dy = exactOffset(previous, next, band: band, maxDy: maxDy) {
             return .scrolled(dy: dy, footer: footer)
         }
+        let still = matchFraction(previous, next, rows: 0..<h, dy: 0)
+        let best = maxDy >= 1 ? bestTolerantOffset(previous, next, band: band, maxDy: maxDy) : nil
+        if still >= matchRatio, still >= (best?.fraction ?? 0) { return .unchanged }
+        if let best, best.fraction >= matchRatio { return .scrolled(dy: best.dy, footer: footer) }
         return .noMatch
+    }
+
+    /// Độ lệch nhỏ nhất mà mọi hàng chồng trong `band` khớp tuyệt đối.
+    private static func exactOffset(_ previous: [UInt64], _ next: [UInt64], band: Range<Int>, maxDy: Int) -> Int? {
+        (1...maxDy).first { dy in
+            next[band.lowerBound..<(band.upperBound - dy)] == previous[(band.lowerBound + dy)..<band.upperBound]
+        }
+    }
+
+    /// Độ lệch có tỉ lệ hàng chồng khớp cao nhất (hoà thì lệch nhỏ hơn).
+    private static func bestTolerantOffset(_ previous: [UInt64], _ next: [UInt64], band: Range<Int>,
+                                           maxDy: Int) -> (dy: Int, fraction: Double)? {
+        var best: (dy: Int, fraction: Double)?
+        for dy in 1...maxDy {
+            let fraction = matchFraction(previous, next, rows: band.lowerBound..<(band.upperBound - dy), dy: dy)
+            if fraction > (best?.fraction ?? 0) { best = (dy, fraction) }
+        }
+        return best
+    }
+
+    /// Tỉ lệ hàng `i` trong `rows` có `next[i] == previous[i + dy]`.
+    private static func matchFraction(_ previous: [UInt64], _ next: [UInt64], rows: Range<Int>, dy: Int) -> Double {
+        guard !rows.isEmpty else { return 0 }
+        var matches = 0
+        for i in rows where next[i] == previous[i + dy] { matches += 1 }
+        return Double(matches) / Double(rows.count)
     }
 
     /// Độ lệch cuộn (số hàng mới) giữa hai khung, hoặc nil nếu không khớp / không đổi.
@@ -150,11 +190,18 @@ public struct ScrollStitcher {
         return rowHashes(pixels, width: image.width, height: image.height)
     }
 
-    private static func rowHashes(_ pixels: [UInt8], width: Int, height: Int) -> [UInt64] {
+    /// Băm từng hàng của khung đang ghép, bỏ `ignoredTrailingColumns` cột phải (tối đa nửa chiều rộng).
+    private func rowHashes(_ pixels: [UInt8]) -> [UInt64] {
+        let hashed = width - min(ignoredTrailingColumns, width / 2)
+        return Self.rowHashes(pixels, width: width, height: frameHeight, hashedColumns: hashed)
+    }
+
+    private static func rowHashes(_ pixels: [UInt8], width: Int, height: Int, hashedColumns: Int? = nil) -> [UInt64] {
         let rowBytes = width * bytesPerPixel
+        let hashedBytes = (hashedColumns ?? width) * bytesPerPixel
         return (0..<height).map { y in
             var hash: UInt64 = 0xcbf29ce484222325
-            for i in (y * rowBytes)..<((y + 1) * rowBytes) {
+            for i in (y * rowBytes)..<(y * rowBytes + hashedBytes) {
                 hash = (hash ^ UInt64(pixels[i])) &* 0x100000001b3
             }
             return hash
