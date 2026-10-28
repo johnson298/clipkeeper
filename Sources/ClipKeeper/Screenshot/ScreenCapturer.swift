@@ -44,27 +44,24 @@ enum ScreenCapturer {
     // MARK: - Màn hình
 
     /// Chụp mọi màn hình (loại trừ app mình) **song song**, kết quả theo thứ tự `NSScreen.screens`.
-    /// Mỗi task con chạy trên main actor (dựng filter/config) nhưng nhả main khi chờ ScreenCaptureKit,
-    /// nên các màn hình được chụp đồng thời; chỉ `CGImage` + scale (Sendable) quay về nhóm.
+    /// Filter/config dựng trên main; các lần chụp chạy đồng thời trong task group, chỉ `CGImage` quay về.
     static func captureScreens() async throws -> [FrozenScreen] {
         let content = try await shareableContent()
         let targets = NSScreen.screens.compactMap { screen in
-            display(for: screen, in: content).map { (screen: screen, display: $0) }
+            display(for: screen, in: content).map { (screen: screen, request: displayRequest($0, content: content)) }
         }
         guard !targets.isEmpty else { throw ScreenCaptureError.displayNotFound }
-        let captured = try await withThrowingTaskGroup(of: (index: Int, image: CGImage, scale: CGFloat).self) { group in
+        let images = try await withThrowingTaskGroup(of: (index: Int, image: CGImage).self) { group in
             for (index, target) in targets.enumerated() {
-                group.addTask { @MainActor in
-                    let frozen = try await capture(screen: target.screen, display: target.display, content: content)
-                    return (index, frozen.image, frozen.scale)
-                }
+                let request = target.request
+                group.addTask { (index, try await request.capture()) }
             }
-            var results: [(index: Int, image: CGImage, scale: CGFloat)] = []
-            for try await result in group { results.append(result) }
-            return results
+            var images = [CGImage?](repeating: nil, count: targets.count)
+            for try await result in group { images[result.index] = result.image }
+            return images
         }
-        return captured.sorted { $0.index < $1.index }.map { result in
-            FrozenScreen(screen: targets[result.index].screen, image: result.image, scale: result.scale)
+        return zip(targets, images).compactMap { target, image in
+            image.map { FrozenScreen(screen: target.screen, image: $0, scale: target.request.scale) }
         }
     }
 
@@ -76,7 +73,8 @@ enum ScreenCapturer {
         }
         let content = try await shareableContent()
         guard let display = display(for: screen, in: content) else { throw ScreenCaptureError.displayNotFound }
-        return try await capture(screen: screen, display: display, content: content)
+        let request = displayRequest(display, content: content)
+        return FrozenScreen(screen: screen, image: try await request.capture(), scale: request.scale)
     }
 
     /// Chụp một vùng (điểm, gốc trên-trái theo màn hình) — dùng cho chụp cuộn.
@@ -145,18 +143,30 @@ enum ScreenCapturer {
         return content.applications.filter { $0.processID == pid }
     }
 
-    private static func capture(screen: NSScreen, display: SCDisplay, content: SCShareableContent) async throws -> FrozenScreen {
+    /// Yêu cầu chụp nguyên một màn hình ở pixel gốc, loại trừ app mình.
+    private static func displayRequest(_ display: SCDisplay, content: SCShareableContent) -> DisplayCaptureRequest {
         let filter = SCContentFilter(display: display, excludingApplications: ownApplications(in: content), exceptingWindows: [])
         let scale = CGFloat(filter.pointPixelScale)
         let config = SCStreamConfiguration()
         config.width = Int((CGFloat(display.width) * scale).rounded())
         config.height = Int((CGFloat(display.height) * scale).rounded())
         config.showsCursor = false
-        let cgImage = try await image(filter: filter, config: config)
-        return FrozenScreen(screen: screen, image: cgImage, scale: scale)
+        return DisplayCaptureRequest(filter: filter, config: config, scale: scale)
     }
 
     private static func image(filter: SCContentFilter, config: SCStreamConfiguration) async throws -> CGImage {
+        try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+}
+
+/// Filter + config cho một lần chụp màn hình. `@unchecked Sendable`: dựng xong trên main thì không bị sửa nữa,
+/// ScreenCaptureKit chỉ đọc — nên chuyển sang task con để chụp song song là an toàn.
+private struct DisplayCaptureRequest: @unchecked Sendable {
+    let filter: SCContentFilter
+    let config: SCStreamConfiguration
+    let scale: CGFloat
+
+    func capture() async throws -> CGImage {
         try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 }

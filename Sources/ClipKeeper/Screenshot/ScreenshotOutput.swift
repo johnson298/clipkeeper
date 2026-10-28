@@ -201,7 +201,8 @@ final class ScreenshotOutput {
 
 /// Cung cấp TIFF cho pasteboard chỉ khi có app đọc kiểu này: mã hoá TIFF (không nén) một ảnh lớn rất tốn RAM/CPU,
 /// còn đa số app (kể cả app chat) đọc PNG. AppKit gọi các hàm này trên main thread.
-private final class LazyTIFFProvider: NSObject, NSPasteboardItemDataProvider {
+/// `@unchecked Sendable`: mọi thuộc tính là `let` (CGImage bất biến, callback chạy trên main actor).
+private final class LazyTIFFProvider: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
     private let image: CGImage
     private let onFinished: @MainActor (LazyTIFFProvider) -> Void
 
