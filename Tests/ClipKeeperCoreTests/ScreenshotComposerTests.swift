@@ -1,0 +1,218 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import ClipKeeperCore
+
+@Suite("ScreenshotComposer")
+struct ScreenshotComposerTests {
+    // MARK: - Helpers
+
+    private static let red = RGBAColor(red: 1, green: 0, blue: 0)
+    private static let white = RGBAColor(red: 1, green: 1, blue: 1)
+
+    private func makeContext(_ w: Int, _ h: Int) -> CGContext {
+        CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    }
+
+    /// Ảnh 200×100 pixel: nửa trái đỏ, nửa phải xanh (dòng 0 = trên cùng).
+    private func halfRedBlue() -> CGImage {
+        let ctx = makeContext(200, 100)
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 100, y: 0, width: 100, height: 100))
+        return ctx.makeImage()!
+    }
+
+    /// Sọc dọc 1px đen/trắng.
+    private func stripes() -> CGImage {
+        let ctx = makeContext(100, 100)
+        for x in 0..<100 {
+            let v: CGFloat = x % 2 == 0 ? 0 : 1
+            ctx.setFillColor(CGColor(red: v, green: v, blue: v, alpha: 1))
+            ctx.fill(CGRect(x: x, y: 0, width: 1, height: 100))
+        }
+        return ctx.makeImage()!
+    }
+
+    /// Đọc pixel RGBA tại (x, y) gốc trên-trái.
+    private func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> [Int] {
+        let ctx = makeContext(image.width, image.height)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let data = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        let bpr = ctx.bytesPerRow
+        let o = y * bpr + x * 4
+        return [Int(data[o]), Int(data[o + 1]), Int(data[o + 2]), Int(data[o + 3])]
+    }
+
+    private func isColor(_ p: [Int], _ r: Int, _ g: Int, _ b: Int) -> Bool {
+        abs(p[0] - r) <= 3 && abs(p[1] - g) <= 3 && abs(p[2] - b) <= 3
+    }
+
+    // MARK: - Compose
+
+    @Test func composeCropsSelectionAtPixelScale() throws {
+        let out = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 2, selection: CGRect(x: 0, y: 0, width: 50, height: 25),
+            annotations: [], watermark: nil, watermarkImage: nil))
+        #expect(out.width == 100 && out.height == 50)
+        #expect(isColor(pixel(out, 50, 25), 255, 0, 0))
+    }
+
+    @Test func composeUsesSourceScaleForOutputSize() throws {
+        let out = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: CGRect(x: 100, y: 0, width: 100, height: 100),
+            annotations: [], watermark: nil, watermarkImage: nil))
+        #expect(out.width == 100 && out.height == 100)
+        #expect(isColor(pixel(out, 50, 50), 0, 0, 255))
+    }
+
+    @Test func composeRejectsUnusableSelection() {
+        let out = ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: CGRect(x: 0, y: 0, width: 2, height: 2),
+            annotations: [], watermark: nil, watermarkImage: nil)
+        #expect(out == nil)
+    }
+
+    @Test func composeDrawsRectangleAnnotation() throws {
+        let rect = Annotation(tool: .rectangle, color: Self.white, width: .thick,
+                              points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 80)])
+        let out = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: CGRect(x: 0, y: 0, width: 200, height: 100),
+            annotations: [rect], watermark: nil, watermarkImage: nil))
+        #expect(isColor(pixel(out, 20, 50), 255, 255, 255))
+        #expect(isColor(pixel(out, 50, 50), 255, 0, 0))
+    }
+
+    @Test func annotationsOutsideSelectionAreOffsetCorrectly() throws {
+        let rect = Annotation(tool: .rectangle, color: Self.white, width: .thick,
+                              points: [CGPoint(x: 110, y: 10), CGPoint(x: 150, y: 50)])
+        let out = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: CGRect(x: 100, y: 0, width: 100, height: 100),
+            annotations: [rect], watermark: nil, watermarkImage: nil))
+        #expect(isColor(pixel(out, 10, 30), 255, 255, 255))
+    }
+
+    @Test func blurChangesPixels() throws {
+        let blur = Annotation(tool: .blur, points: [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 100)])
+        let out = try #require(ScreenshotComposer.compose(
+            source: stripes(), sourceScale: 1, selection: CGRect(x: 0, y: 0, width: 100, height: 100),
+            annotations: [blur], watermark: nil, watermarkImage: nil))
+        #expect(pixel(out, 40, 50) == pixel(out, 41, 50))
+    }
+
+    @Test func textAndCounterDrawSomething() throws {
+        let text = Annotation(tool: .text, color: Self.white, width: .thick,
+                              points: [CGPoint(x: 10, y: 10)], text: "Hi\nYo")
+        let counter = Annotation(tool: .counter, points: [CGPoint(x: 150, y: 50)], number: 1)
+        let out = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: CGRect(x: 0, y: 0, width: 200, height: 100),
+            annotations: [text, counter], watermark: nil, watermarkImage: nil))
+        // Counter: viền tròn đỏ trên nền xanh (cách tâm 12pt, trong bán kính 14).
+        #expect(isColor(pixel(out, 150, 40), 255, 59, 48))
+    }
+
+    // MARK: - Annotation helpers
+
+    @Test func arrowHeadPointsAtTip() {
+        let head = AnnotationRenderer.arrowHead(from: .zero, to: CGPoint(x: 100, y: 0), width: 4)
+        #expect(head.count == 3)
+        #expect(head[0] == CGPoint(x: 100, y: 0))
+        #expect(head[1].x < 100 && head[2].x < 100)
+        #expect(abs(head[1].y + head[2].y) < 0.0001)
+        #expect(head[1].y != head[2].y)
+    }
+
+    @Test func fontAndCounterSizes() {
+        #expect(AnnotationRenderer.fontSize(for: .thin) == 16)
+        #expect(AnnotationRenderer.fontSize(for: .medium) == 22)
+        #expect(AnnotationRenderer.fontSize(for: .thick) == 32)
+        #expect(AnnotationRenderer.counterRadius(for: .thin) == 11)
+        #expect(AnnotationRenderer.counterRadius(for: .medium) == 14)
+        #expect(AnnotationRenderer.counterRadius(for: .thick) == 18)
+    }
+
+    // MARK: - Watermark
+
+    @Test func watermarkFrameCorners() {
+        let content = CGSize(width: 100, height: 20), canvas = CGSize(width: 1000, height: 500)
+        #expect(ScreenshotComposer.watermarkFrame(contentSize: content, canvas: canvas, position: .bottomRight, margin: 16)
+                == CGRect(x: 884, y: 464, width: 100, height: 20))
+        #expect(ScreenshotComposer.watermarkFrame(contentSize: content, canvas: canvas, position: .topLeft, margin: 16)
+                == CGRect(x: 16, y: 16, width: 100, height: 20))
+        #expect(ScreenshotComposer.watermarkFrame(contentSize: content, canvas: canvas, position: .topRight, margin: 16)
+                == CGRect(x: 884, y: 16, width: 100, height: 20))
+        #expect(ScreenshotComposer.watermarkFrame(contentSize: content, canvas: canvas, position: .bottomLeft, margin: 16)
+                == CGRect(x: 16, y: 464, width: 100, height: 20))
+        #expect(ScreenshotComposer.watermarkFrame(contentSize: content, canvas: canvas, position: .center, margin: 16)
+                == CGRect(x: 450, y: 240, width: 100, height: 20))
+    }
+
+    @Test func watermarkDisabledLeavesImageUntouched() throws {
+        var settings = WatermarkSettings()
+        settings.isEnabled = false
+        settings.text = "ClipKeeper"
+        let sel = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let plain = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: sel, annotations: [], watermark: nil, watermarkImage: nil))
+        let withSettings = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: sel, annotations: [], watermark: settings, watermarkImage: nil))
+        #expect(ScreenshotComposer.pngData(plain) == ScreenshotComposer.pngData(withSettings))
+    }
+
+    @Test func watermarkEnabledChangesImage() throws {
+        var settings = WatermarkSettings()
+        settings.isEnabled = true
+        settings.text = "ClipKeeper"
+        settings.opacity = 1
+        let sel = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let plain = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: sel, annotations: [], watermark: nil, watermarkImage: nil))
+        let marked = try #require(ScreenshotComposer.compose(
+            source: halfRedBlue(), sourceScale: 1, selection: sel, annotations: [], watermark: settings, watermarkImage: nil))
+        #expect(ScreenshotComposer.pngData(plain) != ScreenshotComposer.pngData(marked))
+    }
+
+    // MARK: - File namer
+
+    @Test func fileNameFormat() throws {
+        var comps = DateComponents()
+        comps.year = 2026; comps.month = 10; comps.day = 28; comps.hour = 14; comps.minute = 3; comps.second = 22
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let date = try #require(cal.date(from: comps))
+        #expect(ScreenshotFileNamer.fileName(for: date, timeZone: cal.timeZone) == "ClipKeeper 2026-10-28 at 14.03.22.png")
+    }
+
+    @Test func uniqueURLAppendsCounter() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ck-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = ScreenshotFileNamer.uniqueURL(in: folder, for: date)
+        #expect(!first.lastPathComponent.contains("("))
+        try Data().write(to: first)
+        let second = ScreenshotFileNamer.uniqueURL(in: folder, for: date)
+        #expect(second.lastPathComponent.hasSuffix(" (2).png"))
+        try Data().write(to: second)
+        #expect(ScreenshotFileNamer.uniqueURL(in: folder, for: date).lastPathComponent.hasSuffix(" (3).png"))
+    }
+
+    // MARK: - CapturePolicy
+
+    @Test func imageClipHashMatchesCopiedImage() throws {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+        let size = CGSize(width: 10, height: 20)
+        let clip = CapturePolicy.imageClip(png: png, size: size)
+        let snap = PasteboardSnapshot(types: [PasteboardTypes.png], png: png, imageSize: size)
+        let decision = CapturePolicy.evaluate(snap, settings: CaptureSettings(isPaused: false, ignoredBundleIDs: []))
+        guard case .capture(let copied) = decision else { Issue.record("expected capture"); return }
+        #expect(clip.contentHash == copied.contentHash)
+        #expect(clip.kind == .image)
+        #expect(clip.png == png)
+        #expect(clip.imageSize == size)
+        #expect(clip.sourceAppName == "ClipKeeper")
+    }
+}

@@ -26,7 +26,7 @@ public struct RGBAColor: Codable, Hashable, Sendable {
     ]
 
     public var cgColor: CGColor {
-        CGColor(red: red, green: green, blue: blue, alpha: alpha)
+        CGColor(srgbRed: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(alpha))
     }
 }
 
