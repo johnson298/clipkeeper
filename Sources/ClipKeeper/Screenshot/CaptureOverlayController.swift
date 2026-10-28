@@ -64,14 +64,18 @@ final class CaptureOverlayController {
         views.removeAll()
     }
 
-    /// Cho Task 7/9 kết thúc phiên với kết quả của chúng (đóng lớp phủ trước khi báo).
+    /// Kết thúc phiên với kết quả (đóng lớp phủ trước khi báo). Chốt ngay — gọi lại là bỏ qua — nhưng gỡ thanh công cụ,
+    /// đóng panel và gọi `onFinish` ở lượt runloop sau: hàm này thường chạy ngay trong mouseUp/keyDown/nút bấm của
+    /// chính view sắp bị gỡ. Coordinator vẫn bận (`isBusy`) tới khi `onFinish` chạy.
     func finish(_ result: OverlayResult) {
         guard !isFinished else { return }
         isFinished = true
-        interaction?.invalidate()
-        interaction = nil
-        close()
-        onFinish(result)
+        DispatchQueue.main.async { [self] in
+            interaction?.invalidate()
+            interaction = nil
+            close()
+            onFinish(result)
+        }
     }
 
     // MARK: - Dựng
