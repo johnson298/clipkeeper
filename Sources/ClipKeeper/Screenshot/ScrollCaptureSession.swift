@@ -12,7 +12,11 @@ enum ScrollCaptureOutcome {
 
 /// Giữ `ScrollStitcher` (struct, nặng CPU) trong một actor: `add`/`makeImage` chạy ngoài main actor, tuần tự.
 private actor StitchWorker {
-    private var stitcher = ScrollStitcher()
+    private var stitcher: ScrollStitcher
+
+    init(ignoredTrailingColumns: Int) {
+        stitcher = ScrollStitcher(ignoredTrailingColumns: ignoredTrailingColumns)
+    }
 
     func add(_ frame: CGImage) -> (result: ScrollStitcher.AddResult, height: Int) {
         let result = stitcher.add(frame)
@@ -24,6 +28,10 @@ private actor StitchWorker {
 
 @MainActor
 private final class ScrollHUDModel: ObservableObject {
+    static let slowDownHint = "Cuộn chậm lại"
+    static let scrollBackHint = "Cuộn ngược lên một chút"
+    static let allHints = [slowDownHint, scrollBackHint]
+
     @Published var height = 0
     @Published var hint: String?
     var onDone: () -> Void = {}
@@ -33,15 +41,26 @@ private final class ScrollHUDModel: ObservableObject {
 private struct ScrollHUDView: View {
     @ObservedObject var model: ScrollHUDModel
 
+    private static func status(_ pixels: String) -> String {
+        "Đang chụp cuộn — cuộn xuống từ từ · \(pixels) px"
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.down.to.line").foregroundStyle(Theme.accent)
+            // Panel chỉ đo kích thước một lần lúc mở: giữ sẵn chỗ cho số px dài nhất và dòng nhắc dài nhất
+            // (bản ẩn trong ZStack) để chữ không bị cắt khi px tăng / nhắc hiện ra.
             VStack(alignment: .leading, spacing: 1) {
-                Text("Đang chụp cuộn — cuộn xuống từ từ · \(model.height) px")
-                    .font(.system(size: 12, weight: .medium))
-                if let hint = model.hint {
-                    Text(hint).font(.system(size: 11)).foregroundStyle(.orange)
+                ZStack(alignment: .leading) {
+                    Text(Self.status("00000")).hidden()
+                    Text(Self.status("\(model.height)"))
                 }
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                ZStack(alignment: .leading) {
+                    ForEach(ScrollHUDModel.allHints, id: \.self) { Text($0).hidden() }
+                    Text(model.hint ?? "").foregroundStyle(.orange)
+                }
+                .font(.system(size: 11))
             }
             Button("Huỷ (Esc)") { model.onCancel() }.buttonStyle(.plain).foregroundStyle(.secondary)
             Button("Xong (↩)") { model.onDone() }
@@ -68,13 +87,18 @@ final class ScrollCaptureSession {
     private static let borderOutset: CGFloat = 4
     private static let hintDuration: Duration = .milliseconds(1500)
     private static let maxConsecutiveFailures = 5
+    /// Kẹt ở `.noMatch` lâu hơn mức này: khung đã vượt quá xa khung trước, phải cuộn ngược lại.
+    private static let stuckThreshold: Duration = .seconds(1)
+    /// Dải mép phải (điểm) bỏ khỏi phép so khớp — thanh cuộn overlay chạy theo trang.
+    private static let scrollbarStripWidth: CGFloat = 16
     private static let returnKeyCode = UInt32(kVK_Return)
+    private static let keypadEnterKeyCode = UInt32(kVK_ANSI_KeypadEnter)
     private static let escapeKeyCode = UInt32(kVK_Escape)
 
     private let screen: NSScreen
     private let rect: CGRect
     private let logger = Logger(subsystem: "com.clipkeeper", category: "screenshot")
-    private let worker = StitchWorker()
+    private let worker: StitchWorker
     private let model = ScrollHUDModel()
     private var borderPanel: NSPanel?
     private var hudPanel: KeyablePanel?
@@ -88,6 +112,8 @@ final class ScrollCaptureSession {
     private var isCancelled = false
     private var failures = 0
     private var lastError: Error?
+    /// Thời điểm bắt đầu chuỗi `.noMatch` liên tiếp (nil khi khớp bình thường).
+    private var noMatchSince: ContinuousClock.Instant?
     private var onFinish: ((ScrollCaptureOutcome) -> Void)?
 
     init(screen: NSScreen, rect: CGRect, hotkeys: HotkeyCenter, onFinish: @escaping (ScrollCaptureOutcome) -> Void) {
@@ -95,6 +121,7 @@ final class ScrollCaptureSession {
         self.rect = rect
         self.hotkeys = hotkeys
         self.onFinish = onFinish
+        worker = StitchWorker(ignoredTrailingColumns: Int((Self.scrollbarStripWidth * screen.backingScaleFactor).rounded()))
     }
 
     func start() {
@@ -191,10 +218,23 @@ final class ScrollCaptureSession {
 
     private func handle(_ result: ScrollStitcher.AddResult) {
         switch result {
-        case .first, .appended, .unchanged: break
-        case .noMatch: showHint("Cuộn chậm lại")
-        case .reachedLimit: finish()
+        case .first, .appended, .unchanged:
+            noMatchSince = nil
+        case .noMatch:
+            showHint(noMatchHint())
+        case .reachedLimit:
+            finish()
         }
+    }
+
+    /// Mới lệch: nhắc cuộn chậm; kẹt quá `stuckThreshold`: khung đã vượt xa, nhắc cuộn ngược lên.
+    private func noMatchHint() -> String {
+        let now = ContinuousClock.now
+        guard let since = noMatchSince else {
+            noMatchSince = now
+            return ScrollHUDModel.slowDownHint
+        }
+        return now - since > Self.stuckThreshold ? ScrollHUDModel.scrollBackHint : ScrollHUDModel.slowDownHint
     }
 
     private func showHint(_ text: String) {
@@ -209,11 +249,12 @@ final class ScrollCaptureSession {
 
     // MARK: - Phím
 
-    /// ↩ / Esc là phím tắt Carbon tạm trong suốt phiên: bị nuốt (app bên dưới không nhận), không cần Accessibility,
+    /// ↩ / Enter (bàn phím số) / Esc là phím tắt Carbon tạm trong suốt phiên: bị nuốt (app bên dưới không nhận), không cần Accessibility,
     /// và HUD không cần giữ key nên Space/PgDn/mũi tên vẫn cuộn trang bên dưới.
     private func installHotkeys() {
         let bindings: [(UInt32, () -> Void)] = [
             (Self.returnKeyCode, { [weak self] in self?.finish() }),
+            (Self.keypadEnterKeyCode, { [weak self] in self?.finish() }),
             (Self.escapeKeyCode, { [weak self] in self?.cancel() }),
         ]
         for (code, handler) in bindings {
