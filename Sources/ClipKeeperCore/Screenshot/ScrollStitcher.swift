@@ -1,0 +1,173 @@
+import CoreGraphics
+import Foundation
+
+/// Ghép các khung chụp liên tiếp (người dùng cuộn tay) thành một ảnh dài.
+/// Mỗi khung so với khung **trước**: bỏ header/footer cố định, tìm độ lệch cuộn nhỏ nhất khớp,
+/// rồi nối dải hàng mới vào sau phần thân. Ảnh chỉ được dựng một lần ở `makeImage()`.
+public struct ScrollStitcher {
+    public enum AddResult: Equatable, Sendable {
+        case first, appended(rows: Int), unchanged, noMatch, reachedLimit
+    }
+
+    private static let bytesPerPixel = 4
+
+    private let maxHeight: Int
+    private let minOverlap: Int
+    private var width = 0
+    private var frameHeight = 0
+    /// Byte RGBA các hàng thân (đã loại header lặp và footer của khung cuối).
+    private var body = [UInt8]()
+    private var bodyRows = 0
+    /// Footer lấy từ khung cuối.
+    private var footer = [UInt8]()
+    private var footerRows = 0
+    private var previousHashes = [UInt64]()
+    private var isFull = false
+
+    public init(maxHeight: Int = 20_000, minOverlap: Int = 24) {
+        self.maxHeight = maxHeight
+        self.minOverlap = minOverlap
+    }
+
+    /// Chiều cao (pixel) ảnh ghép hiện tại: thân + footer.
+    public var height: Int { bodyRows + footerRows }
+
+    public mutating func add(_ frame: CGImage) -> AddResult {
+        if isFull { return .reachedLimit }
+        guard let pixels = Self.normalizedPixels(frame) else { return .noMatch }
+        if previousHashes.isEmpty { return addFirst(frame, pixels) }
+        guard frame.width == width, frame.height == frameHeight else { return .noMatch }
+
+        let hashes = Self.rowHashes(pixels, width: width, height: frameHeight)
+        switch Self.analyze(previous: previousHashes, next: hashes, minOverlap: minOverlap) {
+        case .unchanged:
+            return .unchanged
+        case .noMatch:
+            return .noMatch
+        case let .scrolled(dy, newFooter):
+            return append(pixels, hashes: hashes, dy: dy, footerRows: newFooter)
+        }
+    }
+
+    public func makeImage() -> CGImage? {
+        guard height > 0 else { return nil }
+        let data = Data(body + footer)
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: width * Self.bytesPerPixel, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    // MARK: - Thêm khung
+
+    private mutating func addFirst(_ frame: CGImage, _ pixels: [UInt8]) -> AddResult {
+        guard frame.height <= maxHeight else { return .noMatch }
+        width = frame.width
+        frameHeight = frame.height
+        body = pixels
+        bodyRows = frameHeight
+        footer = []
+        footerRows = 0
+        previousHashes = Self.rowHashes(pixels, width: width, height: frameHeight)
+        return .first
+    }
+
+    private mutating func append(_ pixels: [UInt8], hashes: [UInt64], dy: Int, footerRows newFooter: Int) -> AddResult {
+        let rowBytes = width * Self.bytesPerPixel
+        // Footer cũ chưa biết (khung đầu): hàng đáy thực ra là footer cố định, không thuộc thân.
+        if newFooter > footerRows {
+            let drop = newFooter - footerRows
+            body.removeLast(drop * rowBytes)
+            bodyRows -= drop
+        }
+        let room = maxHeight - (bodyRows + newFooter)
+        guard room > 0 else {
+            isFull = true
+            return .reachedLimit
+        }
+        let rows = min(dy, room)
+        let stripEnd = frameHeight - newFooter
+        let stripStart = stripEnd - dy
+        body.append(contentsOf: pixels[(stripStart * rowBytes)..<((stripStart + rows) * rowBytes)])
+        bodyRows += rows
+        footer = Array(pixels[(stripEnd * rowBytes)...])
+        footerRows = newFooter
+        previousHashes = hashes
+        if rows < dy {
+            isFull = true
+            return .reachedLimit
+        }
+        return .appended(rows: rows)
+    }
+
+    // MARK: - Thuật toán so khớp
+
+    enum Analysis: Equatable {
+        case unchanged, noMatch, scrolled(dy: Int, footer: Int)
+    }
+
+    /// Phân tích hai khung cùng kích thước: header/footer cố định rồi độ lệch cuộn nhỏ nhất khớp.
+    static func analyze(previous: [UInt64], next: [UInt64], minOverlap: Int) -> Analysis {
+        let h = previous.count
+        guard h == next.count, h > 0 else { return .noMatch }
+        var header = 0
+        while header < h, previous[header] == next[header] { header += 1 }
+        var footer = 0
+        while footer < h - header, previous[h - 1 - footer] == next[h - 1 - footer] { footer += 1 }
+        if header + footer >= h { return .unchanged }
+
+        let bandEnd = h - footer
+        let maxDy = (bandEnd - header) - minOverlap
+        guard maxDy >= 1 else { return .noMatch }
+        for dy in 1...maxDy
+        where next[header..<(bandEnd - dy)] == previous[(header + dy)..<bandEnd] {
+            return .scrolled(dy: dy, footer: footer)
+        }
+        return .noMatch
+    }
+
+    /// Độ lệch cuộn (số hàng mới) giữa hai khung, hoặc nil nếu không khớp / không đổi.
+    static func scrollOffset(previous: [UInt64], next: [UInt64], minOverlap: Int) -> Int? {
+        if case let .scrolled(dy, _) = analyze(previous: previous, next: next, minOverlap: minOverlap) {
+            return dy
+        }
+        return nil
+    }
+
+    // MARK: - Băm hàng
+
+    /// Băm FNV-1a 64-bit từng hàng, trên byte RGBA đã chuẩn hoá.
+    static func rowHashes(_ image: CGImage) -> [UInt64] {
+        guard let pixels = normalizedPixels(image) else { return [] }
+        return rowHashes(pixels, width: image.width, height: image.height)
+    }
+
+    private static func rowHashes(_ pixels: [UInt8], width: Int, height: Int) -> [UInt64] {
+        let rowBytes = width * bytesPerPixel
+        return (0..<height).map { y in
+            var hash: UInt64 = 0xcbf29ce484222325
+            for i in (y * rowBytes)..<((y + 1) * rowBytes) {
+                hash = (hash ^ UInt64(pixels[i])) &* 0x100000001b3
+            }
+            return hash
+        }
+    }
+
+    /// Vẽ khung vào bitmap RGBA8 premultipliedLast (sRGB), không đệm cuối hàng.
+    private static func normalizedPixels(_ image: CGImage) -> [UInt8]? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: w * h * bytesPerPixel)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(
+                data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * bytesPerPixel, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? bytes : nil
+    }
+}
