@@ -76,16 +76,22 @@ public struct ScrollStitcher {
 
     private mutating func append(_ pixels: [UInt8], hashes: [UInt64], dy: Int, footerRows newFooter: Int) -> AddResult {
         let rowBytes = width * Self.bytesPerPixel
-        // Footer cũ chưa biết (khung đầu): hàng đáy thực ra là footer cố định, không thuộc thân.
-        if newFooter > footerRows {
-            let drop = newFooter - footerRows
-            body.removeLast(drop * rowBytes)
-            bodyRows -= drop
-        }
-        let room = maxHeight - (bodyRows + newFooter)
+        // Tổng chiều cao hiện tại không đổi khi footer co/giãn, nên chỗ trống tính trước khi sửa thân.
+        let room = maxHeight - height
         guard room > 0 else {
             isFull = true
             return .reachedLimit
+        }
+        if newFooter > footerRows {
+            // Hàng đáy thực ra là footer cố định, không thuộc thân.
+            let drop = newFooter - footerRows
+            body.removeLast(drop * rowBytes)
+            bodyRows -= drop
+        } else if newFooter < footerRows {
+            // Footer cũ khớp ngẫu nhiên (vd. hàng trống): phần dư là nội dung thật, trả về thân.
+            let keep = footerRows - newFooter
+            body.append(contentsOf: footer[..<(keep * rowBytes)])
+            bodyRows += keep
         }
         let rows = min(dy, room)
         let stripEnd = frameHeight - newFooter

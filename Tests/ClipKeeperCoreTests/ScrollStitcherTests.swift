@@ -118,4 +118,68 @@ struct ScrollStitcherTests {
         let other = Self.image(rows: (0..<150).map { Self.color($0) })
         #expect(s.add(other) == .noMatch)
     }
+
+    // MARK: - Footer
+
+    private static let footerColor: (UInt8, UInt8, UInt8) = (9, 200, 31)
+    private static let blankColor: (UInt8, UInt8, UInt8) = (255, 255, 255)
+
+    /// Khung 200 hàng: vùng nội dung lấy từ `page`, `footer` hàng cố định ở đáy.
+    private func footerFrame(y: Int, footer: Int, page: (Int) -> (UInt8, UInt8, UInt8)) -> CGImage {
+        var rows = (0..<(Self.frameHeight - footer)).map { page(y + $0) }
+        rows += Array(repeating: Self.footerColor, count: footer)
+        return Self.image(rows: rows)
+    }
+
+    @Test func stickyFooterIsNotRepeated() {
+        var s = ScrollStitcher()
+        _ = s.add(footerFrame(y: 0, footer: 30, page: Self.color))
+        #expect(s.add(footerFrame(y: 40, footer: 30, page: Self.color)) == .appended(rows: 40))
+        #expect(s.add(footerFrame(y: 80, footer: 30, page: Self.color)) == .appended(rows: 40))
+        #expect(s.height == 280)
+        let img = s.makeImage()!
+        for row in 0..<250 { #expect(rowColor(img, row) == expected(row)) }
+        for row in 250..<280 { #expect(rowColor(img, row) == [9, 200, 31]) }
+    }
+
+    @Test func footerShrinkKeepsCoincidentallyMatchedRows() {
+        // Trang có vùng trống (hàng 140...240) nên đáy hai khung đầu khớp 60 hàng (40 trống + 20 footer thật).
+        let page: (Int) -> (UInt8, UInt8, UInt8) = { (140...240).contains($0) ? Self.blankColor : Self.color($0) }
+        var s = ScrollStitcher()
+        _ = s.add(footerFrame(y: 0, footer: 20, page: page))
+        #expect(s.add(footerFrame(y: 40, footer: 20, page: page)) == .appended(rows: 40))
+        #expect(s.add(footerFrame(y: 80, footer: 20, page: page)) == .appended(rows: 40))
+        #expect(s.height == 280)
+        let img = s.makeImage()!
+        for row in 0..<260 {
+            let c = page(row)
+            #expect(rowColor(img, row) == [c.0, c.1, c.2], "hàng \(row)")
+        }
+        for row in 260..<280 { #expect(rowColor(img, row) == [9, 200, 31]) }
+    }
+
+    @Test func reachedLimitLeavesImageConsistent() {
+        var s = ScrollStitcher(maxHeight: 200)
+        _ = s.add(footerFrame(y: 0, footer: 30, page: Self.color))
+        #expect(s.add(footerFrame(y: 40, footer: 30, page: Self.color)) == .reachedLimit)
+        #expect(s.height == 200)
+        #expect(s.makeImage()?.height == 200)
+    }
+
+    // MARK: - Hàm nội bộ
+
+    @Test func rowHashesDistinguishRowsAndMatchAcrossFrames() {
+        let a = ScrollStitcher.rowHashes(frame(y: 0))
+        let b = ScrollStitcher.rowHashes(frame(y: 50))
+        #expect(a.count == 200)
+        #expect(Set(a).count == 200)
+        #expect(Array(a[50...]) == Array(b[..<150]))
+    }
+
+    @Test func scrollOffsetFindsSmallestMatch() {
+        let page = (0..<100).map { UInt64($0) }
+        #expect(ScrollStitcher.scrollOffset(previous: Array(page[0..<50]), next: Array(page[10..<60]), minOverlap: 5) == 10)
+        #expect(ScrollStitcher.scrollOffset(previous: Array(page[0..<50]), next: Array(page[0..<50]), minOverlap: 5) == nil)
+        #expect(ScrollStitcher.scrollOffset(previous: Array(page[0..<50]), next: Array(page[48..<98]), minOverlap: 5) == nil)
+    }
 }
