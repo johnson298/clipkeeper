@@ -47,6 +47,15 @@ struct ScreenshotComposerTests {
         return [Int(data[o]), Int(data[o + 1]), Int(data[o + 2]), Int(data[o + 3])]
     }
 
+    /// Số pixel gần trắng trong `rect` (gốc trên-trái).
+    private func whiteCount(_ image: CGImage, _ rect: CGRect) -> Int {
+        var n = 0
+        for y in Int(rect.minY)..<Int(rect.maxY) {
+            for x in Int(rect.minX)..<Int(rect.maxX) where pixel(image, x, y)[0...2].allSatisfy({ $0 > 230 }) { n += 1 }
+        }
+        return n
+    }
+
     private func isColor(_ p: [Int], _ r: Int, _ g: Int, _ b: Int) -> Bool {
         abs(p[0] - r) <= 3 && abs(p[1] - g) <= 3 && abs(p[2] - b) <= 3
     }
@@ -112,6 +121,13 @@ struct ScreenshotComposerTests {
             annotations: [text, counter], watermark: nil, watermarkImage: nil))
         // Counter: viền tròn đỏ trên nền xanh (cách tâm 12pt, trong bán kính 14).
         #expect(isColor(pixel(out, 150, 40), 255, 59, 48))
+        // Chữ trắng "Hi" cỡ 32 nằm dưới/phải gốc (10,10), thẳng đứng; không có gì phía trên gốc.
+        #expect(whiteCount(out, CGRect(x: 10, y: 10, width: 50, height: 40)) > 20)
+        #expect(whiteCount(out, CGRect(x: 0, y: 0, width: 100, height: 8)) == 0)
+        // Dòng 2 "Yo" nằm bên dưới dòng 1.
+        #expect(whiteCount(out, CGRect(x: 10, y: 50, width: 50, height: 40)) > 20)
+        // Số trắng giữa đĩa counter.
+        #expect(whiteCount(out, CGRect(x: 144, y: 44, width: 12, height: 12)) > 5)
     }
 
     // MARK: - Annotation helpers
