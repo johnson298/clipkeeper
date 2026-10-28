@@ -5,6 +5,12 @@ import Testing
 
 @Suite("ScreenshotComposer")
 struct ScreenshotComposerTests {
+    @Test("WatermarkPosition có tiêu đề tiếng Việt riêng cho từng vị trí")
+    func watermarkPositionTitles() {
+        let titles = WatermarkPosition.allCases.map(\.title)
+        #expect(titles == ["Trên trái", "Trên phải", "Dưới trái", "Dưới phải", "Giữa"])
+    }
+
     // MARK: - Helpers
 
     private static let red = RGBAColor(red: 1, green: 0, blue: 0)

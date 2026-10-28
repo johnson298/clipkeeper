@@ -13,13 +13,15 @@ struct SettingsView: View {
                 .tabItem { Label("Chung", systemImage: "gearshape") }
             ShortcutSettings(model: model, prefs: prefs)
                 .tabItem { Label("Phím tắt", systemImage: "keyboard") }
+            ScreenshotSettings(prefs: prefs)
+                .tabItem { Label("Chụp màn hình", systemImage: "camera.viewfinder") }
             PrivacySettings(model: model, prefs: prefs)
                 .tabItem { Label("Riêng tư", systemImage: "hand.raised") }
             PermissionSettings()
                 .tabItem { Label("Quyền", systemImage: "lock.shield") }
         }
         .padding(20)
-        .frame(width: 560, height: 460)
+        .frame(width: 560, height: 520)
     }
 }
 

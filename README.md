@@ -20,6 +20,9 @@ thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sy
 - **Sửa nội dung** — ⌘⇧E sửa text/link đã lưu (trùng mục khác thì tự gộp).
 - **Tab "App này"** — lịch sử chỉ của app đang dùng; có thể đặt làm tab mặc định.
 - **Ảnh & file** — lưu ảnh chụp màn hình/ảnh copy (PNG riêng), file copy từ Finder.
+- **Chụp màn hình** — ⌥⌘1…6: toàn màn hình, vùng + vẽ tại chỗ (⌥⌘2, kiểu Lightshot), cửa sổ, OCR (copy chữ
+  tiếng Việt/Anh, offline), vùng nhanh, cuộn trang. Ảnh vào clipboard + lịch sử; lưu file, in, **ghim ảnh nổi**
+  trên mọi cửa sổ; **ghép ảnh** từ lịch sử (⌘M khi chọn ≥ 2 ảnh); **watermark** chữ/logo (Cài đặt → Chụp màn hình).
 - **Riêng tư** — bỏ qua nội dung đánh dấu concealed/transient (1Password, Bitwarden, Keychain…),
   danh sách app bị chặn, tạm dừng ghi.
 - Giữ tối đa 1.000 mục chưa ghim, tuỳ chọn tự xoá mục cũ hơn 7/30/90 ngày (hỏi xác nhận trước khi xoá).
@@ -30,7 +33,7 @@ thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sy
 ```bash
 ./build.sh --install --open   # build + cài vào /Applications + mở (khuyên dùng)
 ./build.sh --open             # build + mở từ thư mục dự án
-swift test                    # 136 unit test cho ClipKeeperCore
+swift test                    # 203 unit test cho ClipKeeperCore
 ```
 
 App ký bằng chứng chỉ **Apple Development** trên máy (nếu có) nên quyền Accessibility không mất sau mỗi lần build.
@@ -43,6 +46,11 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 
 "Mở cùng macOS" chỉ hoạt động khi app nằm trong `/Applications` (`./build.sh --install`).
 
+## Quyền Ghi màn hình (cần để chụp màn hình)
+
+Lần đầu chụp, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Screen & System Audio Recording →
+bật ClipKeeper** (hoặc Cài đặt → tab Quyền), rồi mở lại app nếu macOS yêu cầu. Không có quyền: các phím ⌥⌘1…6 không chụp được.
+
 ## Phím tắt
 
 | Toàn cục | |
@@ -51,6 +59,12 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 | ⌃⇧⌘V | Bật/tắt Paste Stack |
 | ⌥⌘V | Paste mục kế tiếp trong Stack (dự phòng) |
 | ⌃⇧⌘C | Split Copy (không dùng ⌘⇧C để khỏi chiếm phím Inspect của Chrome/Brave) |
+| ⌥⌘1 | Chụp toàn màn hình (màn hình đang có con trỏ) |
+| ⌥⌘2 | Chụp vùng + vẽ tại chỗ |
+| ⌥⌘3 | Chụp cửa sổ (rê chuột, click) |
+| ⌥⌘4 | OCR: kéo vùng → copy chữ |
+| ⌥⌘5 | Chụp vùng nhanh: thả chuột là copy |
+| ⌥⌘6 | Chụp cuộn trang |
 
 | Trong panel | |
 |---|---|
@@ -66,6 +80,15 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 | ⌘⌫ | Xoá mục (khi ô tìm trống; đang gõ thì là xoá chữ) |
 | ⌘← ⌘→ | Đổi tab lọc (khi ô tìm trống) |
 | Esc | Xoá ô tìm, bấm lần nữa để đóng |
+
+| Trong lớp phủ ⌥⌘2 | |
+|---|---|
+| ⌘C / ↩ | Copy ảnh (đã vẽ) và đóng |
+| ⌘S | Lưu PNG vào thư mục ảnh chụp |
+| ⌘P | In |
+| ⌘Z / ⇧⌘Z | Hoàn tác / làm lại nét vẽ |
+| Space + kéo | Di chuyển vùng chọn |
+| Esc | Huỷ |
 
 Đổi phím toàn cục trong Cài đặt → Phím tắt.
 
@@ -116,6 +139,8 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] Mở lại ⌥⌘2 → nhớ công cụ/màu/độ dày lần trước.
 - [ ] ⌥⌘3 rê qua các cửa sổ → khung xanh + nhãn tên app đúng cửa sổ trên cùng dưới con trỏ (thử cả màn hình phụ).
 - [ ] ⌥⌘3 click Safari → ⌘V ra ảnh cửa sổ không bóng, không lẫn lớp phủ; click vào nền (chỗ không có cửa sổ) → ảnh cả màn hình đó; Esc huỷ.
+- [ ] Cài đặt → Chụp màn hình → bật watermark chữ "© ClipKeeper" góc dưới phải (xem trước đổi theo) → ⌥⌘5 → ảnh có watermark; tắt → không có; ghép ảnh/ghim/OCR không có watermark.
+- [ ] Cài đặt → Chụp màn hình → "Chọn…" thư mục, "Mở" mở Finder; chọn logo PNG, "Xoá" bỏ logo.
 
 ## Cấu trúc
 

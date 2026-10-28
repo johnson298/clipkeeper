@@ -22,11 +22,15 @@ final class ScreenshotOutput {
     func finalize(_ image: CGImage) -> CGImage {
         let settings = prefs.watermark
         guard settings.isEnabled else { return image }
-        let logo = settings.imagePath.flatMap { path -> CGImage? in
+        return ScreenshotComposer.applyWatermark(to: image, settings: settings, logo: Self.watermarkLogo(for: settings))
+    }
+
+    /// Logo watermark đọc từ `imagePath` (nil nếu chưa chọn hoặc không đọc được).
+    static func watermarkLogo(for settings: WatermarkSettings) -> CGImage? {
+        settings.imagePath.flatMap { path in
             NSImage(contentsOfFile: (path as NSString).expandingTildeInPath)?
                 .cgImage(forProposedRect: nil, context: nil, hints: nil)
         }
-        return ScreenshotComposer.applyWatermark(to: image, settings: settings, logo: logo)
     }
 
     /// Ghi PNG+TIFF vào pasteboard (kèm marker), chèn lịch sử nếu không tạm dừng.

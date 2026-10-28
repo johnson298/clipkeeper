@@ -7,6 +7,16 @@ import UniformTypeIdentifiers
 /// Vị trí watermark trên ảnh xuất.
 public enum WatermarkPosition: String, CaseIterable, Codable, Sendable {
     case topLeft, topRight, bottomLeft, bottomRight, center
+
+    public var title: String {
+        switch self {
+        case .topLeft: "Trên trái"
+        case .topRight: "Trên phải"
+        case .bottomLeft: "Dưới trái"
+        case .bottomRight: "Dưới phải"
+        case .center: "Giữa"
+        }
+    }
 }
 
 /// Cấu hình watermark (chữ và/hoặc logo).
