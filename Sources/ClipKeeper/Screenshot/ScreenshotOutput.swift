@@ -30,28 +30,33 @@ final class ScreenshotOutput {
     }
 
     /// Ghi PNG+TIFF vào pasteboard (kèm marker), chèn lịch sử nếu không tạm dừng.
-    func copy(_ image: CGImage) {
+    /// Trả về false (đã báo toast lỗi) nếu không mã hoá hoặc không ghi được pasteboard; khi đó không chèn lịch sử, không phát âm.
+    @discardableResult
+    func copy(_ image: CGImage) -> Bool {
         guard let png = ScreenshotComposer.pngData(image) else {
             ToastCenter.shared.show("Không mã hoá được ảnh chụp", symbol: "exclamationmark.triangle.fill")
-            return
+            return false
         }
         let entry = PasteService.makeMarkedItem()
         entry.setData(png, forType: .png)
         if let tiff = NSBitmapImageRep(cgImage: image).tiffRepresentation {
             entry.setData(tiff, forType: .tiff)
         }
-        writePasteboard(entry)
+        guard writePasteboard(entry) else { return false }
         insertIntoHistory(CapturePolicy.imageClip(png: png, size: CGSize(width: image.width, height: image.height)))
         playSoundIfNeeded()
+        return true
     }
 
     /// Chữ nhận dạng được (OCR).
-    func copy(text: String) {
+    @discardableResult
+    func copy(text: String) -> Bool {
         let entry = PasteService.makeMarkedItem()
         entry.setString(text, forType: .string)
-        writePasteboard(entry)
+        guard writePasteboard(entry) else { return false }
         insertIntoHistory(CapturePolicy.textClip(text))
         playSoundIfNeeded()
+        return true
     }
 
     /// Lưu PNG vào thư mục ảnh chụp; trả về URL file hoặc nil nếu lỗi (đã báo toast).
@@ -134,12 +139,14 @@ final class ScreenshotOutput {
         }.value
     }
 
-    private func writePasteboard(_ entry: NSPasteboardItem) {
+    private func writePasteboard(_ entry: NSPasteboardItem) -> Bool {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        if !pasteboard.writeObjects([entry]) {
+        guard pasteboard.writeObjects([entry]) else {
             ToastCenter.shared.show("Không ghi được vào clipboard", symbol: "exclamationmark.triangle.fill")
+            return false
         }
+        return true
     }
 
     private func insertIntoHistory(_ clip: CapturedClip) {

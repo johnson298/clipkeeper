@@ -41,8 +41,9 @@ final class CaptureCoordinator {
             defer { isCapturing = false }
             do {
                 let frozen = try await ScreenCapturer.captureScreen(containing: point)
-                output.copy(output.finalize(frozen.image))
-                ToastCenter.shared.show("Đã copy ảnh màn hình", symbol: "checkmark.circle.fill")
+                if output.copy(output.finalize(frozen.image)) {
+                    ToastCenter.shared.show("Đã copy ảnh màn hình", symbol: "checkmark.circle.fill")
+                }
             } catch {
                 logger.error("Chụp màn hình lỗi: \(error.localizedDescription, privacy: .public)")
                 ToastCenter.shared.show("Không chụp được màn hình: \(error.localizedDescription)", symbol: "exclamationmark.triangle.fill")
