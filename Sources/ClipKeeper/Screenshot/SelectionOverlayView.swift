@@ -45,7 +45,7 @@ final class SelectionOverlayView: NSView {
     /// Vẽ chú thích (Task 7), toạ độ như view, đã clip theo vùng chọn.
     var annotationDrawer: ((CGRect) -> Void)?
     /// Nhận chuột trong vùng chọn (chế độ annotate): `began` trả true thì mọi drag/up sau đó cũng chuyển cho nó.
-    var mouseInterceptor: OverlayMouseInterceptor?
+    weak var mouseInterceptor: OverlayMouseInterceptor?
     private var isIntercepting = false
     private var resizeStartRect: CGRect?
 
