@@ -63,17 +63,20 @@ enum Theme {
 /// Nền kính mờ của AppKit, tự theo sáng/tối.
 struct VisualEffectBackground: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .popover
+    /// `.withinWindow` khi cửa sổ phủ kín màn hình (lớp phủ chụp) — làm mờ nội dung trong cửa sổ thay vì màn nền thật.
+    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = material
-        view.blendingMode = .behindWindow
+        view.blendingMode = blendingMode
         view.state = .active
         return view
     }
 
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
         view.material = material
+        view.blendingMode = blendingMode
     }
 }
 

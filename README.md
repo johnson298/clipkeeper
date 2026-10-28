@@ -104,6 +104,13 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] ⌥⌘4 kéo vùng có chữ tiếng Việt → ⌘V ra chữ có dấu; vùng không có chữ → "Không tìm thấy chữ".
 - [ ] Bấm ⌥⌘5 lần nữa khi lớp phủ đang mở → không mở chồng.
 - [ ] Đóng lớp phủ xong ⌘V dán được ngay vào app trước đó (focus không bị cướp).
+- [ ] ⌥⌘2 → kéo vùng → kéo mũi tên ngay (không cần chọn công cụ) → ↩ → ⌘V vào chat: có mũi tên, đúng độ nét.
+- [ ] ⌥⌘2: thử đủ 9 công cụ, đổi màu/độ dày, ⌘Z / ⇧⌘Z; đánh số 1-2-3; làm mờ che được chữ.
+- [ ] ⌥⌘2 công cụ Chữ: gõ tiếng Việt có dấu bằng Telex, ↩ xuống dòng, Esc/click ra ngoài chốt — chữ không nhảy chỗ khi chốt; ⌘C khi đang gõ chỉ copy chữ trong ô.
+- [ ] ⌥⌘2: giữ Space + kéo trong vùng → dời vùng (nét vẽ đứng yên); kéo tay nắm đổi kích thước; thanh công cụ bám theo; click nhầm ngoài vùng không mất vùng.
+- [ ] ⌥⌘2: ⌘S → file trong `~/Pictures/ClipKeeper`; ⌘P → hộp thoại in.
+- [ ] ⌥⌘2 → nút ghim → ảnh nổi đúng chỗ vùng chọn; kéo dời, cuộn phóng/thu, double-click hoặc Esc đóng; chuột phải Copy/Lưu/Đóng.
+- [ ] Mở lại ⌥⌘2 → nhớ công cụ/màu/độ dày lần trước.
 
 ## Cấu trúc
 

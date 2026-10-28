@@ -6,12 +6,15 @@ import os
 @MainActor
 final class CaptureCoordinator {
     private let output: ScreenshotOutput
+    private let prefs: Preferences
     private let logger = Logger(subsystem: "com.clipkeeper", category: "screenshot")
     private var isCapturing = false
     private var overlay: CaptureOverlayController?
 
-    init(output: ScreenshotOutput) {
+    init(output: ScreenshotOutput, prefs: Preferences) {
         self.output = output
+        self.prefs = prefs
+        PinnedImageWindow.output = output
     }
 
     /// Đang có lớp phủ / phiên cuộn / đang chụp.
@@ -28,10 +31,11 @@ final class CaptureCoordinator {
         }
         switch action {
         case .captureScreen: captureFullScreen()
-        // Các case dưới đây là stub — Task 6–9 thay thế.
+        case .captureRegion: startOverlay(mode: .annotate)
         case .quickCapture: startOverlay(mode: .quick)
         case .captureText: startOverlay(mode: .ocr)
-        case .captureRegion, .captureWindow, .scrollingCapture:
+        // Stub — Task 8–9 thay thế.
+        case .captureWindow, .scrollingCapture:
             ToastCenter.shared.show("Sắp có")
         default: break
         }
@@ -62,7 +66,7 @@ final class CaptureCoordinator {
         Task {
             do {
                 let screens = try await ScreenCapturer.captureScreens()
-                let controller = CaptureOverlayController(screens: screens, mode: mode)
+                let controller = CaptureOverlayController(screens: screens, mode: mode, prefs: prefs)
                 controller.onFinish = { [weak self] result in self?.overlayFinished(result, mode: mode) }
                 overlay = controller
                 controller.show()
@@ -75,18 +79,55 @@ final class CaptureCoordinator {
 
     private func overlayFinished(_ result: OverlayResult, mode: OverlayMode) {
         overlay = nil
-        guard case let .region(frozen, rect, annotations) = result else {
+        switch result {
+        case .cancelled:
             isCapturing = false // huỷ: im lặng
-            return
+        case let .region(frozen, rect, annotations):
+            guard let cropped = compose(frozen, rect, annotations) else { return }
+            regionFinished(cropped, mode: mode)
+        case let .action(action, frozen, rect, annotations):
+            guard let image = compose(frozen, rect, annotations) else { return }
+            perform(action, image: image, frozen: frozen, rect: rect)
         }
-        guard let cropped = ScreenshotComposer.compose(
+    }
+
+    /// Cắt vùng + vẽ nét (chưa watermark); lỗi thì báo và kết thúc phiên.
+    private func compose(_ frozen: FrozenScreen, _ rect: CGRect, _ annotations: [Annotation]) -> CGImage? {
+        let image = ScreenshotComposer.compose(
             source: frozen.image, sourceScale: frozen.scale, selection: rect,
             annotations: annotations, watermark: nil, watermarkImage: nil)
-        else {
+        if image == nil {
             isCapturing = false
             reportFailure("Không cắt được vùng chọn", ScreenCaptureError.noImage)
-            return
         }
+        return image
+    }
+
+    /// ⌥⌘2: copy/lưu/in đi qua watermark; ghim dùng ảnh thô, không vào lịch sử.
+    private func perform(_ action: OverlayAction, image: CGImage, frozen: FrozenScreen, rect: CGRect) {
+        switch action {
+        case .copy:
+            if output.copy(output.finalize(image)) {
+                ToastCenter.shared.show("Đã copy ảnh", symbol: "checkmark.circle.fill")
+            }
+            isCapturing = false
+        case .save:
+            output.save(output.finalize(image))
+            isCapturing = false
+        case .print:
+            // Hộp thoại in là modal: chạy sau khi sự kiện phím/nút hiện tại xử lý xong.
+            Task { @MainActor in
+                defer { isCapturing = false }
+                output.print(output.finalize(image))
+            }
+        case .pin:
+            PinnedImageWindow.show(image, scale: frozen.scale,
+                                   at: PinGeometry.globalFrame(of: rect, inScreen: frozen.screen.frame))
+            isCapturing = false
+        }
+    }
+
+    private func regionFinished(_ cropped: CGImage, mode: OverlayMode) {
         switch mode {
         case .quick:
             if output.copy(output.finalize(cropped)) {

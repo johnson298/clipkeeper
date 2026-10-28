@@ -35,8 +35,12 @@ final class SelectionOverlayView: NSView {
     var selection: CGRect? {
         didSet {
             needsDisplay = true
+            onSelectionChanged?()
         }
     }
+
+    /// Gọi mỗi lần `selection` đổi (kéo, đổi kích thước, dời) — thanh công cụ bám theo.
+    var onSelectionChanged: (() -> Void)?
 
     var onSelectionBegan: ((SelectionOverlayView) -> Void)?
     /// Gọi khi thả chuột; `rect` có thể chưa dùng được — bên nhận quyết định giữ hay bỏ.
@@ -139,6 +143,11 @@ final class SelectionOverlayView: NSView {
     override func cursorUpdate(with event: NSEvent) { updateCursor(at: convert(event.locationInWindow, from: nil)) }
 
     private func updateCursor(at point: CGPoint) {
+        // Trên thanh công cụ / ô nhập chữ (subview): con trỏ thường, không phải dấu cộng.
+        if let sub = subviews.first(where: { !$0.isHidden && $0.frame.contains(point) }) {
+            (sub is NSTextView ? NSCursor.iBeam : NSCursor.arrow).set()
+            return
+        }
         if showsHandles, let selection,
            let handle = SelectionGeometry.handle(at: point, of: selection, tolerance: Style.handleTolerance) {
             Self.cursor(for: handle).set()

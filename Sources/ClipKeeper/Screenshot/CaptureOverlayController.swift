@@ -17,18 +17,24 @@ enum OverlayResult {
 final class CaptureOverlayController {
     private let screens: [FrozenScreen]
     private let mode: OverlayMode
+    private let prefs: Preferences
     private var panels: [KeyablePanel] = []
     private var views: [SelectionOverlayView] = []
     private var isFinished = false
+    /// Phiên vẽ (⌥⌘2) trên màn hình đang có vùng chọn — giữ mạnh vì view chỉ giữ `mouseInterceptor` yếu.
+    private var interaction: AnnotationInteraction?
+    /// Vùng chọn trước khi bắt đầu kéo vùng mới: click nhầm (không kéo) thì khôi phục, không mất vùng + nét đã vẽ.
+    private var previousSelection: (view: SelectionOverlayView, rect: CGRect)?
 
     var onFinish: (OverlayResult) -> Void = { _ in }
 
     /// View của màn hình đang có vùng chọn — Task 7 gắn thanh công cụ vào đây.
     var activeView: SelectionOverlayView? { views.first { $0.selection != nil } }
 
-    init(screens: [FrozenScreen], mode: OverlayMode) {
+    init(screens: [FrozenScreen], mode: OverlayMode, prefs: Preferences) {
         self.screens = screens
         self.mode = mode
+        self.prefs = prefs
     }
 
     func show() {
@@ -62,6 +68,8 @@ final class CaptureOverlayController {
     func finish(_ result: OverlayResult) {
         guard !isFinished else { return }
         isFinished = true
+        interaction?.invalidate()
+        interaction = nil
         close()
         onFinish(result)
     }
@@ -70,9 +78,7 @@ final class CaptureOverlayController {
 
     private func makeView(for frozen: FrozenScreen) -> SelectionOverlayView {
         let view = SelectionOverlayView(frozen: frozen, mode: mode)
-        view.onSelectionBegan = { [weak self] began in
-            for other in self?.views ?? [] where other !== began { other.selection = nil }
-        }
+        view.onSelectionBegan = { [weak self] began in self?.selectionBegan(on: began) }
         view.onSelectionEnded = { [weak self] source, rect in self?.selectionEnded(on: source, rect: rect) }
         view.onCancel = { [weak self] in self?.finish(.cancelled) }
         return view
@@ -99,16 +105,54 @@ final class CaptureOverlayController {
 
     // MARK: - Hành vi sau khi thả chuột
 
+    private func selectionBegan(on began: SelectionOverlayView) {
+        if mode == .annotate {
+            previousSelection = activeView.flatMap { view in view.selection.map { (view, $0) } }
+            interaction?.selectionDragBegan()
+        }
+        for other in views where other !== began { other.selection = nil }
+    }
+
     private func selectionEnded(on view: SelectionOverlayView, rect: CGRect) {
         guard SelectionGeometry.isUsable(rect) else {
             view.selection = nil // click không kéo: bỏ vùng, vẫn mở lớp phủ
+            restorePreviousSelection()
             return
         }
         switch mode {
         case .quick, .ocr:
             finish(.region(view.screenFrozen, rect, []))
-        case .annotate, .scrolling:
-            break // giữ vùng; Task 7 (thanh công cụ) / Task 9 (chụp cuộn) xử lý tiếp
+        case .annotate:
+            attachInteraction(to: view)
+        case .scrolling:
+            break // giữ vùng; Task 9 (chụp cuộn) xử lý tiếp
         }
+    }
+
+    // MARK: - Vẽ tại chỗ (⌥⌘2)
+
+    private func restorePreviousSelection() {
+        guard mode == .annotate, let previous = previousSelection else { return }
+        previousSelection = nil
+        previous.view.selection = previous.rect
+        interaction?.selectionDidSettle()
+    }
+
+    /// Thả chuột lần đầu → mở thanh công cụ; kéo lại trên cùng màn hình giữ nét; sang màn hình khác thì phiên mới.
+    private func attachInteraction(to view: SelectionOverlayView) {
+        previousSelection = nil
+        if let interaction, interaction.view === view {
+            interaction.selectionDidSettle()
+            return
+        }
+        interaction?.invalidate()
+        interaction = AnnotationInteraction(
+            view: view, prefs: prefs,
+            onAction: { [weak self, weak view] action, annotations in
+                guard let self, let view, let selection = view.selection else { return }
+                self.finish(.action(action, view.screenFrozen, selection, annotations))
+            },
+            onCancel: { [weak self] in self?.finish(.cancelled) }
+        )
     }
 }

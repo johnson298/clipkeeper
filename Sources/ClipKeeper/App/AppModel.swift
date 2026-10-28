@@ -42,7 +42,7 @@ final class AppModel {
         stackController = PasteStackController(pasteService: pasteService)
         let output = ScreenshotOutput(store: store, prefs: prefs, onHistoryChanged: { AppModel.shared.historyChanged() })
         screenshotOutput = output
-        captureCoordinator = CaptureCoordinator(output: output)
+        captureCoordinator = CaptureCoordinator(output: output, prefs: prefs)
         panelModel.onPaste = { [weak self] item, mode in self?.paste(item, mode: mode) }
         panelModel.onHistoryChanged = { [weak self] in self?.historyChanged() }
         panelModel.onPasteText = { [weak self] text in self?.pasteNewText(text) }
