@@ -111,6 +111,8 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] ⌥⌘2: ⌘S → file trong `~/Pictures/ClipKeeper`; ⌘P → hộp thoại in.
 - [ ] ⌥⌘2 → nút ghim → ảnh nổi đúng chỗ vùng chọn; kéo dời, cuộn phóng/thu, double-click hoặc Esc đóng; chuột phải Copy/Lưu/Đóng.
 - [ ] Mở lại ⌥⌘2 → nhớ công cụ/màu/độ dày lần trước.
+- [ ] ⌥⌘3 rê qua các cửa sổ → khung xanh + nhãn tên app đúng cửa sổ trên cùng dưới con trỏ (thử cả màn hình phụ).
+- [ ] ⌥⌘3 click Safari → ⌘V ra ảnh cửa sổ không bóng, không lẫn lớp phủ; click vào nền (chỗ không có cửa sổ) → ảnh cả màn hình đó; Esc huỷ.
 
 ## Cấu trúc
 

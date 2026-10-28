@@ -81,15 +81,26 @@ enum ScreenCapturer {
 
     // MARK: - Cửa sổ
 
-    /// Cửa sổ đang hiện, layer 0, không phải của app mình, đủ lớn.
+    /// Cửa sổ đang hiện, layer 0, không phải của app mình, đủ lớn — xếp từ trên xuống dưới.
+    /// Thứ tự của `SCShareableContent.windows` không được đảm bảo, nên xếp lại theo `CGWindowListCopyWindowInfo`
+    /// (tài liệu nói rõ trả về từ trước ra sau); cửa sổ không có trong danh sách đó đi cuối.
     static func shareableWindows() async throws -> [SCWindow] {
         let content = try await shareableContent()
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        return content.windows.filter {
+        let candidates = content.windows.filter {
             $0.isOnScreen && $0.windowLayer == 0
                 && $0.owningApplication?.processID != ownPID
                 && $0.frame.width > minWindowSide && $0.frame.height > minWindowSide
         }
+        let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        var rank: [CGWindowID: Int] = [:]
+        for (index, info) in infos.enumerated() {
+            if let number = info[kCGWindowNumber as String] as? NSNumber { rank[number.uint32Value] = index }
+        }
+        return candidates.enumerated().sorted { lhs, rhs in
+            let l = rank[lhs.element.windowID] ?? Int.max, r = rank[rhs.element.windowID] ?? Int.max
+            return l == r ? lhs.offset < rhs.offset : l < r
+        }.map(\.element)
     }
 
     static func captureWindow(_ window: SCWindow) async throws -> CGImage {

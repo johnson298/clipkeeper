@@ -10,6 +10,7 @@ final class CaptureCoordinator {
     private let logger = Logger(subsystem: "com.clipkeeper", category: "screenshot")
     private var isCapturing = false
     private var overlay: CaptureOverlayController?
+    private var windowPicker: WindowPickerController?
 
     init(output: ScreenshotOutput, prefs: Preferences) {
         self.output = output
@@ -34,8 +35,9 @@ final class CaptureCoordinator {
         case .captureRegion: startOverlay(mode: .annotate)
         case .quickCapture: startOverlay(mode: .quick)
         case .captureText: startOverlay(mode: .ocr)
-        // Stub — Task 8–9 thay thế.
-        case .captureWindow, .scrollingCapture:
+        case .captureWindow: startWindowPicker()
+        // Stub — Task 9 thay thế.
+        case .scrollingCapture:
             ToastCenter.shared.show("Sắp có")
         default: break
         }
@@ -54,6 +56,58 @@ final class CaptureCoordinator {
             } catch {
                 logger.error("Chụp màn hình lỗi: \(error.localizedDescription, privacy: .public)")
                 ToastCenter.shared.show("Không chụp được màn hình: \(error.localizedDescription)", symbol: "exclamationmark.triangle.fill")
+            }
+        }
+    }
+
+    // MARK: - Chụp cửa sổ (⌥⌘3)
+
+    /// `isCapturing` giữ true từ lúc bấm phím tới khi chụp xong / huỷ.
+    private func startWindowPicker() {
+        isCapturing = true
+        Task {
+            do {
+                let windows = try await ScreenCapturer.shareableWindows()
+                let picker = WindowPickerController(windows: windows)
+                picker.onFinish = { [weak self] result in self?.windowPicked(result) }
+                windowPicker = picker
+                picker.show()
+            } catch {
+                isCapturing = false
+                reportFailure("Không chụp được cửa sổ", error)
+            }
+        }
+    }
+
+    private func windowPicked(_ result: WindowPickResult) {
+        windowPicker = nil // panel đã đóng trước khi gọi về đây
+        switch result {
+        case .cancelled:
+            isCapturing = false
+        case let .window(window):
+            let appName = window.owningApplication?.applicationName ?? window.title ?? "cửa sổ"
+            Task {
+                defer { isCapturing = false }
+                do {
+                    let image = try await ScreenCapturer.captureWindow(window)
+                    if output.copy(output.finalize(image)) {
+                        ToastCenter.shared.show("Đã copy cửa sổ \(appName)", symbol: "checkmark.circle.fill")
+                    }
+                } catch {
+                    reportFailure("Không chụp được cửa sổ", error)
+                }
+            }
+        case let .screen(point):
+            Task {
+                defer { isCapturing = false }
+                do {
+                    let frozen = try await ScreenCapturer.captureScreen(containing: point)
+                    if output.copy(output.finalize(frozen.image)) {
+                        ToastCenter.shared.show("Đã copy ảnh màn hình", symbol: "checkmark.circle.fill")
+                    }
+                } catch {
+                    reportFailure("Không chụp được màn hình", error)
+                }
             }
         }
     }
