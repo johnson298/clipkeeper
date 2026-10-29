@@ -96,6 +96,8 @@ final class CaptureOverlayController {
             defer: false
         )
         panel.setFrame(frozen.screen.frame, display: false)
+        // Không hiệu ứng mở cửa sổ (phóng to + mờ dần): nền là ảnh đóng băng y hệt màn hình nên trông như app bên dưới co lại.
+        panel.animationBehavior = .none
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.hidesOnDeactivate = false

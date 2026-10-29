@@ -47,6 +47,7 @@ final class WindowPickerController {
         let panel = KeyablePanel(
             contentRect: screen.frame, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.setFrame(screen.frame, display: false)
+        panel.animationBehavior = .none // không hiệu ứng mở cửa sổ (trông như màn hình co lại)
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.hidesOnDeactivate = false

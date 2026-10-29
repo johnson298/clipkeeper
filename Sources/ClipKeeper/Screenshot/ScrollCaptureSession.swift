@@ -268,6 +268,7 @@ final class ScrollCaptureSession {
         let panel = NSPanel(
             contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.setFrame(selection.insetBy(dx: -Self.borderOutset, dy: -Self.borderOutset), display: false)
+        panel.animationBehavior = .none // viền hiện tức thì, không phóng to
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.ignoresMouseEvents = true
@@ -289,6 +290,7 @@ final class ScrollCaptureSession {
         let panel = KeyablePanel(
             contentRect: frame, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.setFrame(frame, display: false)
+        panel.animationBehavior = .none
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.hidesOnDeactivate = false
