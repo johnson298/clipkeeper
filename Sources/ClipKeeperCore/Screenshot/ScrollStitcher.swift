@@ -126,9 +126,14 @@ public struct ScrollStitcher {
         case unchanged, noMatch, scrolled(dy: Int, footer: Int)
     }
 
+    /// Số hàng "có thông tin" tối thiểu trong vùng chồng để tin một độ lệch.
+    static let minInformativeRows = 8
+
     /// Phân tích hai khung cùng kích thước: header/footer cố định (khớp tuyệt đối) rồi độ lệch cuộn.
-    /// Ưu tiên độ lệch nhỏ nhất khớp tuyệt đối; không có thì lấy độ lệch có tỉ lệ hàng khớp cao nhất (≥ `matchRatio`,
-    /// hoà thì lệch nhỏ hơn). Khung gần như đứng yên (≥ `matchRatio` hàng trùng tại chỗ) là `.unchanged`.
+    /// Chỉ hàng "có thông tin" (khác hàng ngay trên nó trong khung sau) được tính: dải trống/đồng màu khớp ở
+    /// mọi độ lệch nên không phải bằng chứng. Độ lệch hợp lệ cần ≥ `minInformativeRows` hàng như vậy và
+    /// ≥ `matchRatio` trong số đó khớp; chọn độ lệch có **nhiều hàng khớp nhất** (vùng chồng dài thắng vùng chồng
+    /// ngắn khớp tuyệt đối), hoà thì tỉ lệ cao hơn, rồi lệch nhỏ hơn. Khung gần như đứng yên là `.unchanged`.
     static func analyze(previous: [UInt64], next: [UInt64], minOverlap: Int,
                         matchRatio: Double = defaultMatchRatio) -> Analysis {
         let h = previous.count
@@ -139,42 +144,53 @@ public struct ScrollStitcher {
         while footer < h - header, previous[h - 1 - footer] == next[h - 1 - footer] { footer += 1 }
         if header + footer >= h { return .unchanged }
 
+        let informative = (0..<h).map { $0 == 0 || next[$0] != next[$0 - 1] }
         let band = header..<(h - footer)
         let maxDy = band.count - minOverlap
-        if maxDy >= 1, let dy = exactOffset(previous, next, band: band, maxDy: maxDy) {
-            return .scrolled(dy: dy, footer: footer)
+        var best: OffsetScore?
+        if maxDy >= 1 {
+            for dy in 1...maxDy {
+                let score = OffsetScore(dy: dy, previous, next, informative,
+                                        rows: band.lowerBound..<(band.upperBound - dy))
+                if score.isTrusted(matchRatio), score.isBetter(than: best) { best = score }
+            }
         }
-        let still = matchFraction(previous, next, rows: 0..<h, dy: 0)
-        let best = maxDy >= 1 ? bestTolerantOffset(previous, next, band: band, maxDy: maxDy) : nil
-        if still >= matchRatio, still >= (best?.fraction ?? 0) { return .unchanged }
-        if let best, best.fraction >= matchRatio { return .scrolled(dy: best.dy, footer: footer) }
+        let still = OffsetScore(dy: 0, previous, next, informative, rows: 0..<h)
+        if still.isTrusted(matchRatio), !(best.map { $0.isBetter(than: still) } ?? false) { return .unchanged }
+        if let best { return .scrolled(dy: best.dy, footer: footer) }
         return .noMatch
     }
 
-    /// Độ lệch nhỏ nhất mà mọi hàng chồng trong `band` khớp tuyệt đối.
-    private static func exactOffset(_ previous: [UInt64], _ next: [UInt64], band: Range<Int>, maxDy: Int) -> Int? {
-        (1...maxDy).first { dy in
-            next[band.lowerBound..<(band.upperBound - dy)] == previous[(band.lowerBound + dy)..<band.upperBound]
-        }
-    }
+    /// Kết quả so khớp một độ lệch: chỉ đếm hàng có thông tin.
+    private struct OffsetScore {
+        let dy: Int
+        let informative: Int
+        let matched: Int
 
-    /// Độ lệch có tỉ lệ hàng chồng khớp cao nhất (hoà thì lệch nhỏ hơn).
-    private static func bestTolerantOffset(_ previous: [UInt64], _ next: [UInt64], band: Range<Int>,
-                                           maxDy: Int) -> (dy: Int, fraction: Double)? {
-        var best: (dy: Int, fraction: Double)?
-        for dy in 1...maxDy {
-            let fraction = matchFraction(previous, next, rows: band.lowerBound..<(band.upperBound - dy), dy: dy)
-            if fraction > (best?.fraction ?? 0) { best = (dy, fraction) }
+        init(dy: Int, _ previous: [UInt64], _ next: [UInt64], _ isInformative: [Bool], rows: Range<Int>) {
+            var informative = 0, matched = 0
+            for i in rows where isInformative[i] {
+                informative += 1
+                if next[i] == previous[i + dy] { matched += 1 }
+            }
+            self.dy = dy
+            self.informative = informative
+            self.matched = matched
         }
-        return best
-    }
 
-    /// Tỉ lệ hàng `i` trong `rows` có `next[i] == previous[i + dy]`.
-    private static func matchFraction(_ previous: [UInt64], _ next: [UInt64], rows: Range<Int>, dy: Int) -> Double {
-        guard !rows.isEmpty else { return 0 }
-        var matches = 0
-        for i in rows where next[i] == previous[i + dy] { matches += 1 }
-        return Double(matches) / Double(rows.count)
+        var fraction: Double { informative > 0 ? Double(matched) / Double(informative) : 0 }
+
+        func isTrusted(_ ratio: Double) -> Bool {
+            informative >= ScrollStitcher.minInformativeRows && fraction >= ratio
+        }
+
+        /// Nhiều hàng khớp hơn thắng; hoà thì tỉ lệ cao hơn; hoà nữa thì lệch nhỏ hơn.
+        func isBetter(than other: OffsetScore?) -> Bool {
+            guard let other else { return true }
+            if matched != other.matched { return matched > other.matched }
+            if fraction != other.fraction { return fraction > other.fraction }
+            return dy < other.dy
+        }
     }
 
     /// Độ lệch cuộn (số hàng mới) giữa hai khung, hoặc nil nếu không khớp / không đổi.

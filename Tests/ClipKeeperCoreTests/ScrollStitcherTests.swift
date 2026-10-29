@@ -238,11 +238,29 @@ struct ScrollStitcherTests {
     }
 
     @Test func tolerantMatchPrefersBestAlignmentOverSmallestOffset() {
-        // Trang thưa: hầu hết hàng trống nên lệch sai (dy nhỏ) cũng "gần khớp"; phải chọn lệch thật (dy = 30).
-        let page = (0..<200).map { $0 % 50 == 0 ? UInt64(1000 + $0) : 0 }
+        // Trang thưa: mỗi 40 hàng có một "dòng chữ" 12 hàng, còn lại trống; lệch sai (dy nhỏ) cũng "gần khớp"
+        // trên phần trống. Phải chọn lệch thật (dy = 30).
+        let page = (0..<200).map { $0 % 40 < 12 ? UInt64(1000 + $0) : 0 }
         var next = Array(page[30..<130])
         next[30] = 999_999 // nhiễu trong vùng chồng: không còn khớp tuyệt đối
         #expect(ScrollStitcher.scrollOffset(previous: Array(page[0..<100]), next: next, minOverlap: 25) == 30)
+    }
+
+    @Test func blankEdgesDoNotWinOverNoisyTrueOffset() {
+        // Khung trước kết thúc bằng 24 hàng trống, khung sau bắt đầu bằng 24 hàng trống: lệch sai dy = 176
+        // khớp tuyệt đối trên phần trống, còn lệch thật dy = 50 có một hàng nhiễu. Không được chọn 176
+        // (sẽ lặp lại 126 hàng nội dung).
+        let page = (0..<600).map { r -> UInt64 in (50..<74).contains(r) || (176..<200).contains(r) ? 0 : UInt64(r + 1) }
+        var next = Array(page[50..<250])
+        next[100] = 999_999
+        #expect(ScrollStitcher.scrollOffset(previous: Array(page[0..<200]), next: next, minOverlap: 24) == 50)
+    }
+
+    @Test func blankOnlyOverlapIsNotTrusted() {
+        // Vùng chồng chỉ có hàng trống: không đủ bằng chứng để đoán độ lệch → không ghép (tránh lặp/mất nội dung).
+        let previous = (0..<200).map { $0 < 100 ? UInt64($0 + 1) : 0 }
+        let next = (0..<200).map { $0 < 190 ? UInt64(0) : UInt64(5_000 + $0) }
+        #expect(ScrollStitcher.scrollOffset(previous: previous, next: next, minOverlap: 24) == nil)
     }
 
     // MARK: - Hàm nội bộ
