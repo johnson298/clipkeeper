@@ -3,25 +3,32 @@ import ClipKeeperCore
 import ServiceManagement
 import SwiftUI
 
-struct SettingsView: View {
-    let model: AppModel
-    @Bindable var prefs: Preferences
+/// Các tab của cửa sổ Cài đặt — hiện thành nút biểu tượng + chữ trên thanh công cụ (kiểu System Settings).
+/// Mọi tab cùng kích thước để cửa sổ không co giãn khi chuyển tab.
+@MainActor
+enum SettingsTabs {
+    private static let size = CGSize(width: 560, height: 480)
 
-    var body: some View {
-        TabView {
-            GeneralSettings(model: model, prefs: prefs)
-                .tabItem { Label("Chung", systemImage: "gearshape") }
-            ShortcutSettings(model: model, prefs: prefs)
-                .tabItem { Label("Phím tắt", systemImage: "keyboard") }
-            ScreenshotSettings(prefs: prefs)
-                .tabItem { Label("Chụp màn hình", systemImage: "camera.viewfinder") }
-            PrivacySettings(model: model, prefs: prefs)
-                .tabItem { Label("Riêng tư", systemImage: "hand.raised") }
-            PermissionSettings()
-                .tabItem { Label("Quyền", systemImage: "lock.shield") }
-        }
-        .padding(20)
-        .frame(width: 560, height: 520)
+    static func items(model: AppModel) -> [NSTabViewItem] {
+        let prefs = model.prefs
+        return [
+            item("Chung", symbol: "gearshape", GeneralSettings(model: model, prefs: prefs)),
+            item("Phím tắt", symbol: "keyboard", ShortcutSettings(model: model, prefs: prefs)),
+            item("Chụp màn hình", symbol: "camera.viewfinder", ScreenshotSettings(prefs: prefs)),
+            item("Riêng tư", symbol: "hand.raised", PrivacySettings(model: model, prefs: prefs)),
+            item("Quyền", symbol: "lock.shield", PermissionSettings()),
+        ]
+    }
+
+    private static func item(_ label: String, symbol: String, _ content: some View) -> NSTabViewItem {
+        let controller = NSHostingController(rootView: content.frame(width: size.width, height: size.height))
+        // Tab controller (kiểu toolbar) đặt cỡ cửa sổ theo preferredContentSize và tiêu đề theo title của tab con.
+        controller.preferredContentSize = size
+        controller.title = label
+        let item = NSTabViewItem(viewController: controller)
+        item.label = label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        return item
     }
 }
 

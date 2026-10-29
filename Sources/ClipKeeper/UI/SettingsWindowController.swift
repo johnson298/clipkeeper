@@ -32,17 +32,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "Cài đặt ClipKeeper"
+        let tabs = NSTabViewController()
+        tabs.tabStyle = .toolbar
+        SettingsTabs.items(model: model).forEach(tabs.addTabViewItem)
+        let window = NSWindow(contentViewController: tabs)
+        window.styleMask = [.titled, .closable]
+        // Tab nằm giữa thanh công cụ, tiêu đề cửa sổ theo tên tab đang mở.
+        window.toolbarStyle = .preference
         window.identifier = .settingsWindow
         window.delegate = self
         window.isReleasedWhenClosed = false
-        window.contentViewController = NSHostingController(rootView: SettingsView(model: model, prefs: model.prefs))
         window.center()
         return window
     }
