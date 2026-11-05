@@ -281,6 +281,28 @@ struct ScreenshotComposerTests {
         #expect(ScreenshotFileNamer.uniqueURL(in: folder, for: date).lastPathComponent.hasSuffix(" (3).png"))
     }
 
+    @Test func videoFileNameUsesExtension() throws {
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let png = ScreenshotFileNamer.fileName(for: date, timeZone: utc)
+        let mp4 = ScreenshotFileNamer.fileName(for: date, timeZone: utc, fileExtension: "mp4")
+        #expect(mp4.hasSuffix(".mp4"))
+        #expect(mp4.dropLast(4) == png.dropLast(4))
+    }
+
+    @Test func uniqueURLAddsCounterPerExtension() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ck-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        try Data().write(to: ScreenshotFileNamer.uniqueURL(in: folder, for: date))
+        let mp4 = ScreenshotFileNamer.uniqueURL(in: folder, for: date, fileExtension: "mp4")
+        #expect(!mp4.lastPathComponent.contains("("))
+        try Data().write(to: mp4)
+        let second = ScreenshotFileNamer.uniqueURL(in: folder, for: date, fileExtension: "mp4")
+        #expect(second.lastPathComponent.hasSuffix(" (2).mp4"))
+    }
+
     // MARK: - CapturePolicy
 
     @Test func imageClipHashMatchesCopiedImage() throws {
