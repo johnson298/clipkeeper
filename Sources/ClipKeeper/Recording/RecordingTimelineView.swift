@@ -23,7 +23,9 @@ struct RecordingTimelineView: View {
     private static let clickSlop: CGFloat = 3
 
     private enum DragKind: Equatable {
-        case trimStart, trimEnd, playhead
+        /// `offset` = mốc cắt − mốc dưới con trỏ lúc bấm, để tay nắm không nhảy tới con trỏ.
+        case trim(isStart: Bool, offset: Double, startX: CGFloat, hasMoved: Bool)
+        case playhead
         case pendingClick(startX: CGFloat)
     }
 
@@ -82,10 +84,9 @@ struct RecordingTimelineView: View {
                                      trimEnd: edit.trimEnd, handleWidth: Self.handleWidth)
         switch target {
         case .trimStart, .trimEnd:
-            drag = target == .trimStart ? .trimStart : .trimEnd
-            draft = edit
-            model.pause()
-            model.setScrubbing(true)
+            let isStart = target == .trimStart
+            let trimTime = isStart ? edit.trimStart : edit.trimEnd
+            drag = .trim(isStart: isStart, offset: trimTime - scale.time(at: x), startX: x, hasMoved: false)
         case .playhead:
             drag = .playhead
             model.setScrubbing(true)
@@ -97,16 +98,23 @@ struct RecordingTimelineView: View {
     private func continueDrag(to x: CGFloat, scale: TimelineScale) {
         let time = scale.time(at: x)
         switch drag {
-        case .trimStart:
+        case let .trim(isStart, offset, startX, hasMoved):
+            // Click không kéo trên tay nắm không đổi gì.
+            if !hasMoved {
+                guard abs(x - startX) > Self.clickSlop else { return }
+                drag = .trim(isStart: isStart, offset: offset, startX: startX, hasMoved: true)
+                model.pause()
+                model.setScrubbing(true)
+            }
+            let target = time + offset
             var next = model.edit
-            next.setTrim(start: min(time, next.trimEnd - RecordingEdit.minimumDuration), end: next.trimEnd)
+            if isStart {
+                next.setTrim(start: min(target, next.trimEnd - RecordingEdit.minimumDuration), end: next.trimEnd)
+            } else {
+                next.setTrim(start: next.trimStart, end: max(target, next.trimStart + RecordingEdit.minimumDuration))
+            }
             draft = next
-            model.seek(toSource: next.trimStart)
-        case .trimEnd:
-            var next = model.edit
-            next.setTrim(start: next.trimStart, end: max(time, next.trimStart + RecordingEdit.minimumDuration))
-            draft = next
-            model.seek(toSource: next.trimEnd)
+            model.seek(toSource: isStart ? next.trimStart : next.trimEnd)
         case .playhead:
             model.seek(toSource: time)
         case .pendingClick(let startX):
@@ -122,12 +130,12 @@ struct RecordingTimelineView: View {
     private func endDrag(at x: CGFloat, scale: TimelineScale) {
         defer { drag = nil }
         switch drag {
-        case .trimStart, .trimEnd:
-            if let draft {
-                model.apply { $0.setTrim(start: draft.trimStart, end: draft.trimEnd) }
+        case let .trim(_, _, _, hasMoved):
+            if hasMoved {
+                if let draft { model.apply { $0.setTrim(start: draft.trimStart, end: draft.trimEnd) } }
+                model.setScrubbing(false)
             }
             draft = nil
-            model.setScrubbing(false)
         case .playhead:
             model.setScrubbing(false)
         case .pendingClick:

@@ -72,6 +72,12 @@ private struct PlayerSurface: NSViewRepresentable {
         return view
     }
 
+    /// Gỡ lớp crop và player trước khi `AVPlayerView` bị giải phóng (đóng cửa sổ).
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: Coordinator) {
+        coordinator.overlay.removeFromSuperview()
+        view.player = nil
+    }
+
     func updateNSView(_ view: AVPlayerView, context: Context) {
         if view.player !== player { view.player = player }
         let overlay = context.coordinator.overlay

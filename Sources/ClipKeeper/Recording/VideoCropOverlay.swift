@@ -2,7 +2,11 @@ import AppKit
 import AVKit
 import ClipKeeperCore
 
-/// Lớp crop đặt trong `contentOverlayView` của `AVPlayerView`, căn theo vùng hình thật (`videoBounds`).
+/// Lớp crop đặt trong `contentOverlayView` của `AVPlayerView`, căn theo vùng hình thật.
+///
+/// Vùng hình tính bằng `AVMakeRect(videoSize, bounds)` — trùng với `videoBounds` vì khung xem dùng `.resizeAspect`
+/// và bản xem trước không crop. Không quan sát KVO `videoBounds`: khoá đó phụ thuộc khoá nội bộ của
+/// `AVPlayerController`, observation còn sống khi đóng cửa sổ làm app crash (NSKVODeallocate). Vẽ lại khi đổi cỡ.
 ///
 /// Hiện khi đang crop (`isCropping`) hoặc bản sửa đã có crop: ngoài vùng crop tối 50%, khung trắng, nhãn "W × H"
 /// (pixel video). Chỉ khi `isCropping` mới có 8 tay nắm và nhận chuột: kéo tay nắm đổi cỡ, kéo trong khung để dời,
@@ -37,8 +41,6 @@ final class VideoCropOverlay: NSView {
     /// Nhận rect crop theo pixel video (gốc trên-trái).
     var onCommit: ((CGRect) -> Void)?
 
-    private weak var playerView: AVPlayerView?
-    private var videoBoundsObservation: NSKeyValueObservation?
     private var draft: CGRect?
     private var dragMode: DragMode?
 
@@ -48,24 +50,16 @@ final class VideoCropOverlay: NSView {
     /// Gắn vào `contentOverlayView` của `playerView`, phủ kín và co giãn theo nó.
     func attach(to playerView: AVPlayerView) {
         guard let container = playerView.contentOverlayView else { return }
-        self.playerView = playerView
         frame = container.bounds
         autoresizingMask = [.width, .height]
         container.addSubview(self)
-        // `videoBounds` đổi khi item mới có kích thước hoặc khi khung xem đổi cỡ.
-        videoBoundsObservation = playerView.observe(\.videoBounds) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.needsDisplay = true }
-        }
     }
 
     // MARK: - Hình học
 
-    /// Vùng hình thật trong toạ độ của lớp này; chưa có item thì tính theo tỉ lệ video (`.resizeAspect`).
+    /// Vùng hình thật trong toạ độ của lớp này (lớp phủ kín khung xem, video `.resizeAspect`).
     private var videoRect: CGRect {
         guard let edit else { return .zero }
-        if let playerView, !playerView.videoBounds.isEmpty {
-            return convert(playerView.videoBounds, from: playerView)
-        }
         return AVMakeRect(aspectRatio: edit.videoSize, insideRect: bounds)
     }
 
