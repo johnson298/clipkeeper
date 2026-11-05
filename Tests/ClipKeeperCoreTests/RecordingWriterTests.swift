@@ -115,19 +115,19 @@ struct RecordingWriterTests {
                 try await asset.load(.duration).seconds)
     }
 
-    /// Số khung hình thật trong track hình (đọc passthrough).
-    private static func videoFrameCount(of url: URL) async throws -> Int {
+    /// Mốc thời gian (giây) của từng khung hình trong file.
+    private static func videoFrameTimes(of url: URL) async throws -> [Double] {
         let asset = AVURLAsset(url: url)
         let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
         reader.add(output)
         reader.startReading()
-        var count = 0
+        var times: [Double] = []
         while let sample = output.copyNextSampleBuffer() {
-            if sample.numSamples > 0 { count += 1 }
+            if sample.numSamples > 0 { times.append(sample.presentationTimeStamp.seconds) }
         }
-        return count
+        return times.sorted()
     }
 
     // MARK: - Test
@@ -160,8 +160,11 @@ struct RecordingWriterTests {
         let result = try await Self.ranges(of: url)
         #expect(abs(result.duration - 4.5) < 0.1)
         #expect(result.audio.end.seconds > 4.4)
-        // 30 khung trước khi dừng + khung giữ lúc dừng (ghi ở mốc tiếp tục) + khung cuối giữ tới lúc dừng.
-        #expect(try await Self.videoFrameCount(of: url) == 32)
+        // Khung giữ trong lúc dừng phải được ghi đúng mốc tiếp tục (2 s trên file). Không đếm tổng số khung: input
+        // realtime bỏ bớt khung khi test đổ mẫu nhanh hơn thời gian thực, số khung trước khi dừng không cố định.
+        let times = try await Self.videoFrameTimes(of: url)
+        #expect(times.contains { abs($0 - 2) < 0.05 }, "không có khung ở mốc tiếp tục: \(times)")
+        #expect(!times.contains { $0 > 1.05 && $0 < 1.95 }, "có khung trong khoảng hình đứng yên trước khi dừng")
     }
 
     @Test("dừng khi đang tạm dừng: file kết thúc ở mốc tạm dừng")
