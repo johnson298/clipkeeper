@@ -47,10 +47,12 @@ struct VideoExporterTests {
         try await AVURLAsset(url: url).loadTracks(withMediaType: type)
     }
 
+    @discardableResult
     private static func export(_ source: URL, edit: RecordingEdit, format: VideoFormat, to url: URL,
-                               progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+                               ifExists policy: VideoExporter.ExistingFilePolicy = .keepBoth,
+                               progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
         try await VideoExporter.export(asset: AVURLAsset(url: source), edit: edit, format: format,
-                                       to: url, progress: progress)
+                                       to: url, ifExists: policy, progress: progress)
     }
 
     /// Màu RGBA của pixel (x, y) tính từ góc trên-trái.
@@ -450,7 +452,7 @@ struct VideoExporterTests {
         let canceller = CancelOnProgress()
 
         let task = Task {
-            try await Self.export(source, edit: edit, format: format, to: output) { _ in canceller.progressed() }
+            _ = try await Self.export(source, edit: edit, format: format, to: output) { _ in canceller.progressed() }
         }
         canceller.attach(task)
         let result = await task.result
@@ -480,7 +482,7 @@ struct VideoExporterTests {
         let canceller = CancelOnProgress()
 
         let task = Task {
-            try await Self.export(source, edit: edit, format: format, to: output) { _ in canceller.progressed() }
+            _ = try await Self.export(source, edit: edit, format: format, to: output) { _ in canceller.progressed() }
         }
         canceller.attach(task)
         let result = await task.result
@@ -532,8 +534,9 @@ struct VideoExporterTests {
         let output = space.file("out.mp4")
         try Data("bản cũ".utf8).write(to: output)
 
-        try await Self.export(source, edit: Self.freshEdit(), format: .mp4, to: output)
+        let saved = try await Self.export(source, edit: Self.freshEdit(), format: .mp4, to: output, ifExists: .replace)
 
+        #expect(saved == output)
         let video = try await Self.tracks(of: output, .video)
         #expect(video.count == 1)
         let strays = try Self.strayFiles(in: space, keeping: [source, output])
@@ -568,5 +571,60 @@ struct VideoExporterTests {
         #expect(abs(preview.composition.duration.seconds - 1.5) <= 0.05)
         #expect(preview.composition.tracks(withMediaType: .audio).count == 2)
         #expect(preview.videoComposition?.renderSize == CGSize(width: 32, height: 24))
+    }
+
+    // MARK: - Trùng tên
+
+    @Test("đích đã có file thì giữ nguyên file đó và lưu sang tên \" (2)\"")
+    func existingTargetIsKeptAndNextNameUsed() async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, duration: 0.5, audioTracks: 0)
+        let output = space.file("ClipKeeper 2026-11-05 at 10.00.00.mp4")
+        let original = Data("bản của cửa sổ khác".utf8)
+        try original.write(to: output)
+        let edit = RecordingEdit(sourceDuration: 0.5, videoSize: Self.size)
+
+        let saved = try await Self.export(source, edit: edit, format: .mp4, to: output)
+
+        #expect(saved.lastPathComponent == "ClipKeeper 2026-11-05 at 10.00.00 (2).mp4")
+        #expect(try Data(contentsOf: output) == original)
+        #expect(try await Self.tracks(of: saved, .video).count == 1)
+        let strays = try Self.strayFiles(in: space, keeping: [source, output, saved])
+        #expect(strays.isEmpty, "file sót lại: \(strays)")
+    }
+
+    @Test("tên đã có số thì tăng số tiếp theo")
+    func numberedTargetIncrementsCounter() async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, duration: 0.5, audioTracks: 0)
+        let output = space.file("clip (2).mov")
+        try Data().write(to: output)
+        try Data().write(to: space.file("clip (3).mov"))
+        let edit = RecordingEdit(sourceDuration: 0.5, videoSize: Self.size)
+
+        let saved = try await Self.export(source, edit: edit, format: .mov, to: output)
+
+        #expect(saved.lastPathComponent == "clip (4).mov")
+    }
+
+    @Test("hai lần xuất cùng lúc vào cùng một tên thì không lần nào đè lần kia")
+    func concurrentExportsToSameNameKeepBoth() async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, duration: 0.5, audioTracks: 0)
+        let output = space.file("same second.mp4")
+        let edit = RecordingEdit(sourceDuration: 0.5, videoSize: Self.size)
+
+        async let first = Self.export(source, edit: edit, format: .mp4, to: output)
+        async let second = Self.export(source, edit: edit, format: .mp4, to: output)
+        let saved = try await [first, second]
+
+        #expect(Set(saved).count == 2)
+        #expect(Set(saved.map(\.lastPathComponent)) == ["same second.mp4", "same second (2).mp4"])
+        for url in saved {
+            #expect(try await Self.tracks(of: url, .video).count == 1)
+        }
     }
 }

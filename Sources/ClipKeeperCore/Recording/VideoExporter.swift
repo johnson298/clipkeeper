@@ -133,10 +133,22 @@ public enum VideoExporter {
 
     // MARK: - Xuất
 
+    /// Cách xử lý khi tên đích đã có file lúc chốt.
+    public enum ExistingFilePolicy: Sendable {
+        /// Thay file đang có.
+        case replace
+        /// Giữ file đang có, lưu sang tên kế tiếp " (2)", " (3)"… — kể cả khi file đó vừa được tạo trong lúc xuất
+        /// (hai cửa sổ cùng lưu trong một giây).
+        case keepBoth
+    }
+
     /// Xuất ra `url` theo `format`; `progress` 0…1 gọi từ luồng bất kỳ. Huỷ Task → ném `.cancelled` và xoá file dở.
-    /// Ghi vào file tạm cùng thư mục rồi mới thay `url`, nên file đích đang có chỉ bị thay khi xuất thành công.
+    /// Ghi vào file tạm cùng thư mục rồi mới đưa vào chỗ, nên file đích đang có không bao giờ bị hỏng khi xuất lỗi.
+    /// Trả về URL thực sự đã lưu (khác `url` khi `.keepBoth` phải đổi tên).
+    @discardableResult
     public static func export(asset: AVAsset, edit: RecordingEdit, format: VideoFormat, to url: URL,
-                              progress: @escaping @Sendable (Double) -> Void) async throws {
+                              ifExists policy: ExistingFilePolicy = .keepBoth,
+                              progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         if format == .gif, edit.outputDuration > GifPlan.maxDuration { throw VideoExportError.gifTooLong }
         if let source = (asset as? AVURLAsset)?.url, isSameFile(source, url) {
             throw VideoExportError.overwritesSource
@@ -152,12 +164,13 @@ public enum VideoExporter {
                                            size: edit.outputSize, to: staging, progress: progress)
             }
             try Task.checkCancellation()
-            try commit(staging, to: url)
+            let saved = try commit(staging, to: url, policy: policy)
+            progress(1)
+            return saved
         } catch {
             try? FileManager.default.removeItem(at: staging)
             throw mapped(error)
         }
-        progress(1)
     }
 
     /// File tạm ẩn cạnh `url` (cùng ổ đĩa, để thay thế nguyên tử).
@@ -166,12 +179,69 @@ public enum VideoExporter {
         return url.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(url.pathExtension)
     }
 
-    /// Đưa file tạm vào chỗ `url`, thay file cũ nếu có.
-    private static func commit(_ staging: URL, to url: URL) throws {
-        if FileManager.default.fileExists(atPath: url.path) {
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: staging)
-        } else {
-            try FileManager.default.moveItem(at: staging, to: url)
+    /// Đưa file tạm vào chỗ `url` theo `policy`; trả về URL đã lưu.
+    private static func commit(_ staging: URL, to url: URL, policy: ExistingFilePolicy) throws -> URL {
+        switch policy {
+        case .replace:
+            if FileManager.default.fileExists(atPath: url.path) {
+                _ = try FileManager.default.replaceItemAt(url, withItemAt: staging)
+            } else {
+                try FileManager.default.moveItem(at: staging, to: url)
+            }
+            return url
+        case .keepBoth:
+            for candidate in numberedCandidates(for: url) where try moveExclusively(staging, to: candidate) {
+                return candidate
+            }
+            throw VideoExportError.failed("không tìm được tên file còn trống")
+        }
+    }
+
+    /// Số tên thử tối đa khi `.keepBoth` (" (2)" … " (n)").
+    private static let maxNameAttempts = 1_000
+
+    /// `url`, rồi " (n+1)", " (n+2)"… — tên đã có đuôi " (n)" thì đếm tiếp từ n thay vì thêm đuôi mới.
+    private static func numberedCandidates(for url: URL) -> [URL] {
+        let folder = url.deletingLastPathComponent()
+        let ext = url.pathExtension
+        var stem = url.deletingPathExtension().lastPathComponent
+        var next = 2
+        if stem.hasSuffix(")"), let open = stem.range(of: " (", options: .backwards),
+           let number = Int(stem[open.upperBound..<stem.index(before: stem.endIndex)]), number >= 2 {
+            next = number + 1
+            stem = String(stem[..<open.lowerBound])
+        }
+        let named = { (name: String) in
+            ext.isEmpty ? folder.appendingPathComponent(name) : folder.appendingPathComponent(name).appendingPathExtension(ext)
+        }
+        return [url] + (next..<(next + maxNameAttempts)).map { named("\(stem) (\($0))") }
+    }
+
+    /// Đổi tên `staging` → `target` chỉ khi `target` chưa có (nguyên tử với `RENAME_EXCL`, không có khoảng hở
+    /// giữa kiểm tra và đổi tên). false = tên đã có người dùng.
+    private static func moveExclusively(_ staging: URL, to target: URL) throws -> Bool {
+        let result = staging.withUnsafeFileSystemRepresentation { from in
+            target.withUnsafeFileSystemRepresentation { to in
+                guard let from, let to else { return EINVAL }
+                return renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
+            }
+        }
+        switch result {
+        case 0:
+            return true
+        case EEXIST:
+            return false
+        case ENOTSUP:
+            // Ổ đĩa không hỗ trợ RENAME_EXCL (một số ổ mạng): kiểm tra rồi chuyển — moveItem không ghi đè.
+            guard !FileManager.default.fileExists(atPath: target.path) else { return false }
+            do {
+                try FileManager.default.moveItem(at: staging, to: target)
+                return true
+            } catch CocoaError.fileWriteFileExists {
+                return false
+            }
+        default:
+            throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO)
         }
     }
 

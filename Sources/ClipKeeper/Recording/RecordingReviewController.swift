@@ -178,6 +178,7 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
     // MARK: - Lưu
 
     /// Xuất vào thư mục lưu (tạo nếu thiếu) với sheet tiến độ; xong → toast + đóng cửa sổ + xoá bản thô.
+    /// Tên trùng lúc chốt (cửa sổ khác vừa lưu cùng giây) thì bộ xuất tự lưu sang " (2)"… và trả về URL thật.
     private func save() {
         guard model.canSave, exportTask == nil else { return }
         model.pause()
@@ -198,31 +199,31 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
             for await value in progress { model?.exportProgress = value }
         }
         exportTask = Task { [weak self] in
-            let result: Result<Void, Error>
+            let result: Result<URL, Error>
             do {
-                try await VideoExporter.export(asset: asset, edit: edit, format: format, to: url) { continuation.yield($0) }
-                result = .success(())
+                result = .success(try await VideoExporter.export(asset: asset, edit: edit, format: format, to: url,
+                                                                 ifExists: .keepBoth) { continuation.yield($0) })
             } catch {
                 result = .failure(error)
             }
             continuation.finish()
             await progressTask.value
-            self?.exportFinished(result, url: url)
+            self?.exportFinished(result)
         }
     }
 
     /// Đóng sheet tiến độ rồi xử lý kết quả ở vòng run loop sau, khi sheet đã gỡ khỏi cửa sổ.
-    private func exportFinished(_ result: Result<Void, Error>, url: URL) {
+    private func exportFinished(_ result: Result<URL, Error>) {
         exportTask = nil
         model.isExporting = false
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.handleExportResult(result, url: url) }
+            MainActor.assumeIsolated { self?.handleExportResult(result) }
         }
     }
 
-    private func handleExportResult(_ result: Result<Void, Error>, url: URL) {
+    private func handleExportResult(_ result: Result<URL, Error>) {
         switch result {
-        case .success:
+        case .success(let url):
             Self.logger.info("Đã lưu video: \(url.path, privacy: .public)")
             ToastCenter.shared.show("Đã lưu video", symbol: "checkmark.circle.fill", actionTitle: "Mở thư mục") {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
