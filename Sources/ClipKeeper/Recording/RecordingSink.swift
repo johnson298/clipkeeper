@@ -34,18 +34,23 @@ final class RecordingSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private let logger = Logger(subsystem: "com.clipkeeper", category: "recording")
 
     // Chỉ chạm trên `queue`.
-    private var clock = RecordingClock()
-    /// Khung hình đầu: giờ host (giây) và mốc đã trừ tạm dừng — mốc 0 của file.
+    private var clock: RecordingClock
+    /// Khung hình đầu đã ghi được: giờ host (giây) và mốc đã trừ tạm dừng — mốc 0 của file.
     private var origin: (seconds: Double, time: CMTime)?
+    private var isSessionStarted = false
     /// Khung cuối (mẫu gốc + mốc trong file) — ghi lại ở mốc dừng để khung đứng yên cuối không bị cụt.
     private var lastVideo: (sample: CMSampleBuffer, time: CMTime)?
+    /// Khung hoàn chỉnh mới nhất tới trong lúc dừng — ghi ở mốc tiếp tục, vì SCStream chỉ giao khung khi
+    /// màn hình đổi: không có nó, cảnh đã đổi trong lúc dừng chỉ hiện khi có gì đó chuyển động tiếp.
+    private var pausedFrame: CMSampleBuffer?
     private var audioEnds: [SCStreamOutputType: CMTime] = [:]
     private var isFinished = false
     private var hasReportedFailure = false
 
-    /// `audioSources`: `.audio` (âm thanh hệ thống) và/hoặc `.microphone`. `onStop` được gọi (ngoài main) khi
-    /// luồng tự dừng vì lỗi hoặc writer hỏng — tối đa một lần cho lỗi writer.
-    init(url: URL, width: Int, height: Int, fps: Int, audioSources: [SCStreamOutputType],
+    /// `audioSources`: `.audio` (âm thanh hệ thống) và/hoặc `.microphone`. `clock`: các lần dừng đã có trước khi
+    /// tạo sink (người dùng bấm dừng lúc đang khởi động). `onStop` được gọi (ngoài main) khi luồng tự dừng vì lỗi
+    /// hoặc writer hỏng — tối đa một lần cho lỗi writer.
+    init(url: URL, width: Int, height: Int, fps: Int, audioSources: [SCStreamOutputType], clock: RecordingClock,
          onStop: @escaping @Sendable (Error) -> Void) throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let videoSettings = Self.videoSettings(width: width, height: height, fps: fps)
@@ -79,6 +84,7 @@ final class RecordingSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         self.writer = writer
         self.videoInput = videoInput
         self.audioInputs = audioInputs
+        self.clock = clock
         self.onStop = onStop
         super.init()
     }
@@ -90,7 +96,10 @@ final class RecordingSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     }
 
     func resume(at time: Double) {
-        queue.async { self.clock.resume(at: time) }
+        queue.async {
+            self.clock.resume(at: time)
+            self.appendPausedFrame(resumedAt: time)
+        }
     }
 
     /// Chốt file ở `stopTime` (giờ host, giây). Chưa có khung nào → xoá file và ném `noFrames`.
@@ -133,19 +142,38 @@ final class RecordingSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     // MARK: - Ghi mẫu (trên queue)
 
     private func appendVideo(_ sample: CMSampleBuffer) {
-        guard Self.isComplete(sample), videoInput.isReadyForMoreMediaData else { return }
+        guard Self.isComplete(sample) else { return }
         let pts = sample.presentationTimeStamp
-        guard let unpaused = unpausedTime(of: pts) else { return } // đang tạm dừng
-        if origin == nil {
-            origin = (pts.seconds, unpaused)
-            writer.startSession(atSourceTime: .zero)
+        guard clock.adjusted(pts.seconds) != nil else {
+            // Đang dừng: giữ khung mới nhất cho lúc tiếp tục. Khung trễ thuộc khoảng dừng đã qua thì bỏ.
+            if clock.isPaused { pausedFrame = sample }
+            return
         }
-        guard let origin else { return }
-        let time = unpaused - origin.time
+        appendFrame(sample, at: pts)
+    }
+
+    private func appendPausedFrame(resumedAt time: Double) {
+        guard let frame = pausedFrame else { return }
+        pausedFrame = nil
+        guard !isFinished, writer.status == .writing else { return }
+        appendFrame(frame, at: CMTime(seconds: time, preferredTimescale: Self.pauseTimescale))
+        reportFailureIfNeeded()
+    }
+
+    /// Ghi `sample` như thể được chụp ở `pts` (giờ host). Khung đầu ghi được trở thành mốc 0 của file.
+    private func appendFrame(_ sample: CMSampleBuffer, at pts: CMTime) {
+        guard videoInput.isReadyForMoreMediaData, let unpaused = unpausedTime(of: pts) else { return }
+        let time = unpaused - (origin?.time ?? unpaused)
         // Mốc phải tăng ngặt; khung tới trước khi lệnh tạm dừng kịp vào queue có thể vượt mốc sau khi tiếp tục.
         if let last = lastVideo, time <= last.time { return }
-        guard let copy = shifted(sample, by: pts - time) else { return }
-        if videoInput.append(copy) { lastVideo = (sample, time) }
+        guard let copy = shifted(sample, by: sample.presentationTimeStamp - time) else { return }
+        if !isSessionStarted {
+            writer.startSession(atSourceTime: .zero)
+            isSessionStarted = true
+        }
+        guard videoInput.append(copy) else { return }
+        if origin == nil { origin = (pts.seconds, unpaused) }
+        lastVideo = (sample, time)
     }
 
     private func appendAudio(_ sample: CMSampleBuffer, from source: SCStreamOutputType) {
@@ -154,13 +182,27 @@ final class RecordingSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         let pts = sample.presentationTimeStamp
         guard let unpaused = unpausedTime(of: pts) else { return }
         let time = unpaused - origin.time
-        guard time >= .zero else { return }
-        if let end = audioEnds[source], time + Self.audioOverlapTolerance < end { return }
-        guard let copy = shifted(sample, by: pts - time) else { return }
+        // Nằm hẳn trước khung đầu → bỏ; vắt qua mốc 0 thì vẫn ghi, phiên (mở ở 0) tự cắt phần trước.
+        let duration = sample.duration.isValid ? sample.duration : .zero
+        guard time >= .zero || time + duration > .zero else { return }
+        guard let trimmed = trimmingOverlap(of: sample, at: time, previousEnd: audioEnds[source]),
+              let copy = shifted(trimmed, by: pts - time) else { return }
         if input.append(copy) {
-            let duration = sample.duration
-            audioEnds[source] = duration.isValid ? time + duration : time
+            let start = copy.presentationTimeStamp
+            audioEnds[source] = copy.duration.isValid ? start + copy.duration : start
         }
+    }
+
+    /// Mẫu đầu sau khi tiếp tục thường chồng lên đuôi mẫu cuối trước lúc dừng (mẫu đó kéo quá mốc dừng):
+    /// cắt bỏ phần chồng thay vì bỏ cả mẫu. Chồng ≤ `audioOverlapTolerance` (sai số làm tròn) thì giữ nguyên.
+    /// nil khi cả mẫu nằm trong phần đã ghi hoặc không cắt được.
+    private func trimmingOverlap(of sample: CMSampleBuffer, at time: CMTime, previousEnd: CMTime?) -> CMSampleBuffer? {
+        guard let previousEnd, time + Self.audioOverlapTolerance < previousEnd else { return sample }
+        guard let trimmed = sample.droppingLeadingAudio(previousEnd - time) else {
+            logger.debug("Bỏ một mẫu âm thanh chồng lên mẫu trước")
+            return nil
+        }
+        return trimmed
     }
 
     /// PTS sau khi trừ các khoảng tạm dừng trước nó (qua `RecordingClock.adjusted`); nil nếu rơi vào lúc dừng.
@@ -213,6 +255,7 @@ final class RecordingSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             return
         }
         isFinished = true
+        pausedFrame = nil // cảnh trong lúc dừng không vào file
         guard let origin else {
             discardOnQueue()
             completion(.failure(ScreenRecorderError.noFrames))
@@ -260,6 +303,7 @@ final class RecordingSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private func discardOnQueue() {
         isFinished = true
         lastVideo = nil
+        pausedFrame = nil
         if writer.status == .writing { writer.cancelWriting() }
         removeFile()
     }

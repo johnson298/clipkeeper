@@ -64,6 +64,8 @@ final class ScreenRecorder {
     private var clock = RecordingClock()
     private var startTime: Double?
     private var stopTime: Double?
+    /// Đã `cancel()`: file bị xoá, không báo `onUnexpectedStop`, `stop()` ném `cancelled`.
+    private var isCancelled = false
 
     /// Luồng tự dừng (lỗi hệ thống, writer hỏng). Gọi trên main sau khi file đã được chốt;
     /// `stop()` gọi sau đó trả về đúng file đó (hoặc ném `noFrames` nếu chưa có khung).
@@ -94,7 +96,7 @@ final class ScreenRecorder {
                                                     withIntermediateDirectories: true)
             let sink = try RecordingSink(url: outputURL, width: config.width, height: config.height,
                                          fps: Self.framesPerSecond(options.fps), audioSources: audioSources,
-                                         onStop: { [weak self] error in
+                                         clock: clock, onStop: { [weak self] error in
                                              Task { @MainActor [weak self] in self?.streamDidStop(with: error) }
                                          })
             self.sink = sink
@@ -113,30 +115,39 @@ final class ScreenRecorder {
         }
     }
 
+    /// Dừng được cả khi đang `start()`: đồng hồ main ghi lại, sink tạo sau nhận bản sao đồng hồ đó,
+    /// nên UI và bản quay luôn khớp nhau.
     func pause() {
-        guard phase == .recording, !isPaused, let sink else { return }
+        guard phase == .starting || phase == .recording, !isPaused else { return }
         let now = Self.hostTime()
         clock.pause(at: now)
-        sink.pause(at: now)
+        sink?.pause(at: now)
         isPaused = true
     }
 
     func resume() {
-        guard phase == .recording, isPaused, let sink else { return }
+        guard phase == .starting || phase == .recording, isPaused else { return }
         let now = Self.hostTime()
         clock.resume(at: now)
-        sink.resume(at: now)
+        sink?.resume(at: now)
         isPaused = false
     }
 
-    /// Chốt file (.mov). Ném lỗi nếu chưa có khung hình nào.
+    /// Chốt file (.mov). Ném lỗi nếu chưa có khung hình nào. Gọi khi đang `start()` thì huỷ việc khởi động
+    /// (`start()` tự dọn luồng + file) và ném `noFrames`.
     func stop() async throws -> URL {
+        if phase == .starting { phase = .stopped }
+        guard !isCancelled else { throw ScreenRecorderError.cancelled }
         guard let task = finish(discarding: false) else { throw ScreenRecorderError.noFrames }
-        return try await task.value
+        let url = try await task.value
+        // `cancel()` có thể chen vào trong lúc chờ và xoá file.
+        guard !isCancelled else { throw ScreenRecorderError.cancelled }
+        return url
     }
 
     /// Dừng + xoá file. Huỷ khi đang `start()` thì `start()` tự dọn và ném `cancelled`.
     func cancel() async {
+        isCancelled = true
         switch phase {
         case .idle, .starting:
             phase = .stopped
@@ -193,7 +204,8 @@ final class ScreenRecorder {
         logger.error("Luồng quay tự dừng: \(error.localizedDescription, privacy: .public)")
         Task { @MainActor [weak self] in
             _ = try? await task.value
-            self?.onUnexpectedStop?(error)
+            guard let self, !self.isCancelled else { return }
+            self.onUnexpectedStop?(error)
         }
     }
 
@@ -215,9 +227,10 @@ final class ScreenRecorder {
     /// Filter loại app mình (trừ `visibleWindowIDs`) + cấu hình quay `rect` ở pixel gốc, kích thước chẵn.
     private func makeCapture() async throws -> (SCContentFilter, SCStreamConfiguration) {
         let (display, excluded) = try await ScreenCapturer.recordingTarget(for: options.screen)
-        var windows: [SCWindow] = []
-        for id in options.visibleWindowIDs {
-            if let window = try await ScreenCapturer.shareableWindow(id: id) { windows.append(window) }
+        let windows = try await ScreenCapturer.shareableWindows(ids: options.visibleWindowIDs)
+        let missing = Set(options.visibleWindowIDs).subtracting(windows.map(\.windowID))
+        if !missing.isEmpty {
+            logger.error("Không tìm thấy cửa sổ cần quay: \(missing.sorted(), privacy: .public)")
         }
         let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: windows)
         let scale = CGFloat(filter.pointPixelScale)

@@ -151,9 +151,12 @@ enum ScreenCapturer {
         return (display, ownApplications(in: content))
     }
 
-    /// Cửa sổ đang hiện có mã `id` (vd. khung camera của app mình); nil nếu không còn trên màn hình.
-    static func shareableWindow(id: CGWindowID) async throws -> SCWindow? {
-        try await shareableContent().windows.first { $0.windowID == id }
+    /// Các cửa sổ đang hiện có mã trong `ids` (vd. khung camera của app mình), theo thứ tự `ids`;
+    /// mã không còn trên màn hình bị bỏ qua. Chỉ lấy danh sách nội dung một lần cho mọi mã.
+    static func shareableWindows(ids: [CGWindowID]) async throws -> [SCWindow] {
+        guard !ids.isEmpty else { return [] }
+        let windows = try await shareableContent().windows
+        return ids.compactMap { id in windows.first { $0.windowID == id } }
     }
 
     // MARK: - Nội bộ
