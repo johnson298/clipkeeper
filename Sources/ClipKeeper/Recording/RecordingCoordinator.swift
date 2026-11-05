@@ -23,13 +23,17 @@ final class RecordingCoordinator {
     /// Huỷ bản quay dài hơn mức này (giây) thì hỏi lại.
     private static let confirmCancelAfter: TimeInterval = 5
     private static let escapeKeyCode = UInt32(kVK_Escape)
-    private static let returnKeyCode = UInt32(kVK_Return)
+    private static let confirmKeyCodes = [UInt32(kVK_Return), UInt32(kVK_ANSI_KeypadEnter)]
+    /// Chốt / huỷ file quá lâu (writer treo…) thì bỏ phiên để coordinator không kẹt ở `finishing`.
+    private static let finishTimeout: Duration = .seconds(10)
 
     private let prefs: Preferences
     private let hotkeys: HotkeyCenter
     private let onRecorded: (URL) -> Void
     private let logger = Logger(subsystem: "com.clipkeeper", category: "recording")
     private var phase = Phase.idle
+    /// Tăng mỗi phiên (`begin`): kết quả async về muộn của phiên cũ (sau timeout) không được đụng phiên mới.
+    private var sessionID = 0
 
     // Chuẩn bị
     private let setupBar = RecordingSetupBar()
@@ -40,7 +44,9 @@ final class RecordingCoordinator {
     private var selectorGeneration = 0
     /// Esc/↩ là phím tạm Carbon: chạy dù lớp phủ hay thanh chuẩn bị đang giữ bàn phím.
     private var setupKeyTokens: [UInt32] = []
-    private var isRequestingPermission = false
+    /// Đang hỏi quyền micro/camera cho phiên hiện tại; `suspendsSelector` = hộp thoại hệ thống đang mở, bộ chọn
+    /// đã tạm đóng. Xoá trong `tearDownSetup` nên phiên mới không bị kẹt bởi lần hỏi của phiên cũ.
+    private var pendingPermission: (model: RecordingSetupModel, suspendsSelector: Bool)?
 
     // Quay
     private var chrome: RecordingChrome?
@@ -49,6 +55,9 @@ final class RecordingCoordinator {
     private var hudModel: RecordingHUDModel?
     private var sessionTask: Task<Void, Never>?
     private var hudTimer: Task<Void, Never>?
+    private var finishWatchdog: Task<Void, Never>?
+    /// Hộp thoại "Huỷ bản quay?" đang mở; `endSession` đóng nó nếu phiên kết thúc trước.
+    private var cancelAlert: NSAlert?
 
     init(prefs: Preferences, hotkeys: HotkeyCenter, onRecorded: @escaping (URL) -> Void) {
         self.prefs = prefs
@@ -77,6 +86,7 @@ final class RecordingCoordinator {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         else { return }
+        sessionID += 1
         phase = .setup
         // Quyền đã bị thu hồi thì hiện là tắt — đúng với những gì sẽ được ghi.
         let model = RecordingSetupModel(
@@ -106,14 +116,16 @@ final class RecordingCoordinator {
         unregisterSetupKeys()
         setupBar.close()
         setupModel = nil
+        pendingPermission = nil
     }
 
     private func registerSetupKeys() {
         unregisterSetupKeys()
-        setupKeyTokens = [
-            hotkeys.registerTemporary(keyCode: Self.escapeKeyCode) { [weak self] in self?.cancelSetup() },
-            hotkeys.registerTemporary(keyCode: Self.returnKeyCode) { [weak self] in self?.confirmSetup() },
-        ].compactMap { $0 }
+        let escape = hotkeys.registerTemporary(keyCode: Self.escapeKeyCode) { [weak self] in self?.cancelSetup() }
+        let confirm = Self.confirmKeyCodes.map { code in
+            hotkeys.registerTemporary(keyCode: code) { [weak self] in self?.confirmSetup() }
+        }
+        setupKeyTokens = ([escape] + confirm).compactMap { $0 }
     }
 
     private func unregisterSetupKeys() {
@@ -132,6 +144,8 @@ final class RecordingCoordinator {
     private func switchMode(to mode: RecordingSetupMode) {
         guard phase == .setup, let model = setupModel, model.mode != mode else { return }
         model.mode = mode
+        // Hộp thoại xin quyền đang mở: lần hỏi đó tự mở lại bộ chọn theo `model.mode` khi xong.
+        guard pendingPermission?.suspendsSelector != true else { return }
         openSelector(for: mode)
     }
 
@@ -145,7 +159,7 @@ final class RecordingCoordinator {
 
     /// Bật cần quyền: hỏi hệ thống; bị từ chối → nút tự tắt + toast mở System Settings. Lưu lựa chọn vào `Preferences`.
     private func toggleMedia(_ kind: MediaPermissions.Kind) {
-        guard phase == .setup, let model = setupModel, !isRequestingPermission else { return }
+        guard phase == .setup, let model = setupModel, pendingPermission == nil else { return }
         let turningOn = !isOn(kind, in: model)
         setOn(kind, turningOn, in: model)
         guard turningOn, !MediaPermissions.isAuthorized(kind) else {
@@ -158,12 +172,13 @@ final class RecordingCoordinator {
             closeSelector()
             unregisterSetupKeys()
         }
-        isRequestingPermission = true
+        pendingPermission = (model, prompts)
         Task {
             let granted = await MediaPermissions.request(kind)
-            isRequestingPermission = false
             setPreference(kind, granted)
-            guard phase == .setup, setupModel === model else { return }
+            // Phiên đã kết thúc (hoặc là phiên khác): chỉ lưu lựa chọn, không đụng UI.
+            guard phase == .setup, setupModel === model, pendingPermission?.model === model else { return }
+            pendingPermission = nil
             if prompts {
                 registerSetupKeys()
                 openSelector(for: model.mode)
@@ -310,18 +325,20 @@ final class RecordingCoordinator {
             camera: model.camera && MediaPermissions.isAuthorized(.camera))
         tearDownSetup() // nhả Esc tạm trước khi đếm ngược đăng ký Esc của nó
         phase = .countdown
+        let id = sessionID
         sessionTask = Task { [weak self] in
-            await self?.runSession(screen: screen, rect: rect, sources: sources)
+            await self?.runSession(id: id, screen: screen, rect: rect, sources: sources)
         }
     }
 
-    private func runSession(screen: NSScreen, rect: CGRect, sources: Sources) async {
+    private func runSession(id: Int, screen: NSScreen, rect: CGRect, sources: Sources) async {
         let region = PinGeometry.globalFrame(of: rect, inScreen: screen.frame)
         let chrome = RecordingChrome(screen: screen, region: region, hotkeys: hotkeys)
         self.chrome = chrome
         let cameraID = sources.camera ? showCamera(in: region) : nil
         // Esc huỷ task ngay (Task.sleep ném lỗi) thay vì đợi hết giây đang đếm.
         let counted = await chrome.countdown(onCancel: { [weak self] in self?.sessionTask?.cancel() })
+        guard sessionID == id else { return }
         guard counted, phase == .countdown else { return endSession() }
 
         let url: URL
@@ -342,14 +359,16 @@ final class RecordingCoordinator {
         do {
             try await recorder.start()
         } catch {
+            guard sessionID == id else { return } // đã bị watchdog dọn
             endSession()
             if case ScreenRecorderError.cancelled = error { return }
             return reportFailure("Không bắt đầu quay được", error)
         }
         // ⌥⌘7 đúng lúc `start` vừa xong: `abortStart` đã huỷ (xoá file) — chờ nó rồi dọn.
-        guard phase == .starting else {
+        guard sessionID == id, phase == .starting else {
             await recorder.cancel()
-            return endSession()
+            if sessionID == id { endSession() }
+            return
         }
         phase = .recording
         showHUD(chrome: chrome)
@@ -371,7 +390,7 @@ final class RecordingCoordinator {
 
     private func abortStart() {
         guard phase == .starting, let recorder else { return }
-        phase = .finishing
+        enterFinishing()
         Task { await recorder.cancel() } // `start` ném `cancelled` → runSession dọn
     }
 
@@ -417,15 +436,16 @@ final class RecordingCoordinator {
     /// Dừng (nút HUD hoặc ⌥⌘7): chốt file → đóng viền/HUD/camera → `onRecorded`.
     private func stop() {
         guard phase == .recording, let recorder else { return }
-        phase = .finishing
         refreshHUD()
-        hudTimer?.cancel()
+        let id = enterFinishing()
         Task {
             do {
                 let url = try await recorder.stop()
+                guard sessionID == id else { return logStale(url) }
                 endSession()
                 onRecorded(url)
             } catch {
+                guard sessionID == id else { return }
                 endSession()
                 reportFailure("Không lưu được bản quay", error)
             }
@@ -436,16 +456,17 @@ final class RecordingCoordinator {
     /// + toast lý do; chưa có khung nào thì chỉ toast.
     private func recordingStoppedUnexpectedly(_ reason: Error) {
         guard phase == .recording, let recorder else { return }
-        phase = .finishing
-        hudTimer?.cancel()
+        let id = enterFinishing()
         let message = "Quay bị dừng: \(reason.localizedDescription)"
         Task {
             do {
                 let url = try await recorder.stop()
+                guard sessionID == id else { return logStale(url) }
                 endSession()
                 onRecorded(url)
                 ToastCenter.shared.show(message, symbol: "exclamationmark.triangle.fill")
             } catch {
+                guard sessionID == id else { return }
                 endSession()
                 logger.error("\(message, privacy: .public); không có bản quay: \(error.localizedDescription, privacy: .public)")
                 ToastCenter.shared.show(message, symbol: "exclamationmark.triangle.fill")
@@ -464,6 +485,8 @@ final class RecordingCoordinator {
         }
     }
 
+    /// true = người dùng chọn "Huỷ bản quay". Phiên kết thúc trong lúc hộp thoại mở (⌥⌘7, luồng tự dừng) thì
+    /// `endSession` đóng hộp thoại và kết quả bị bỏ qua.
     private func confirmDiscard(elapsed: TimeInterval) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Huỷ bản quay?"
@@ -472,22 +495,59 @@ final class RecordingCoordinator {
         alert.addButton(withTitle: "Huỷ bản quay").hasDestructiveAction = true
         alert.addButton(withTitle: "Tiếp tục quay")
         NSApp.activate()
-        return alert.runModal() == .alertFirstButtonReturn
+        cancelAlert = alert
+        let response = alert.runModal()
+        guard cancelAlert === alert else { return false }
+        cancelAlert = nil
+        return response == .alertFirstButtonReturn
+    }
+
+    private func dismissCancelAlert() {
+        guard let alert = cancelAlert else { return }
+        cancelAlert = nil
+        if NSApp.modalWindow === alert.window { NSApp.abortModal() }
+        alert.window.orderOut(nil)
     }
 
     private func discardRecording() {
         // Luồng có thể đã tự dừng trong lúc hộp thoại mở.
         guard phase == .recording, let recorder else { return }
-        phase = .finishing
-        hudTimer?.cancel()
+        let id = enterFinishing()
         Task {
             await recorder.cancel()
-            endSession()
+            if sessionID == id { endSession() }
         }
     }
 
     /// Đóng mọi thứ của phiên quay và về `idle`. Gọi lại nhiều lần vẫn an toàn.
+    /// Sang `finishing` + bật watchdog: quá `finishTimeout` mà chốt/huỷ chưa xong thì báo lỗi và dọn phiên
+    /// (đổi `sessionID` nên kết quả về muộn bị bỏ qua). Trả về mã phiên để task chốt kiểm tra.
+    @discardableResult
+    private func enterFinishing() -> Int {
+        phase = .finishing
+        dismissCancelAlert() // ⌥⌘7 / luồng tự dừng trong lúc đang hỏi "Huỷ bản quay?"
+        hudTimer?.cancel()
+        finishWatchdog?.cancel()
+        let id = sessionID
+        finishWatchdog = Task { [weak self] in
+            try? await Task.sleep(for: Self.finishTimeout)
+            guard !Task.isCancelled, let self, self.sessionID == id, self.phase == .finishing else { return }
+            self.logger.error("Chốt bản quay quá \(Self.finishTimeout, privacy: .public) — bỏ phiên")
+            self.sessionID += 1
+            self.endSession()
+            ToastCenter.shared.show("Không chốt được bản quay (quá thời gian)", symbol: "exclamationmark.triangle.fill")
+        }
+        return id
+    }
+
+    private func logStale(_ url: URL) {
+        logger.error("Bản quay chốt sau khi hết giờ chờ, giữ ở: \(url.path, privacy: .public)")
+    }
+
     private func endSession() {
+        dismissCancelAlert()
+        finishWatchdog?.cancel()
+        finishWatchdog = nil
         hudTimer?.cancel()
         hudTimer = nil
         sessionTask = nil
