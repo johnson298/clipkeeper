@@ -170,6 +170,9 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] Lưu MP4 / MOV / GIF → file trong `~/Movies/ClipKeeper` (hoặc thư mục đã chọn ở Cài đặt → Quay màn hình), toast "Đã lưu video" → "Mở thư mục" chọn sẵn file; GIF > 60 s → nút Lưu tắt kèm lời nhắc.
 - [ ] Đóng cửa sổ xem lại khi chưa lưu → "Bỏ video vừa quay?"; Bỏ → cửa sổ đóng, app không thoát; Huỷ → giữ cửa sổ.
 - [ ] macOS 14: ⌥⌘7 → toast "Quay màn hình cần macOS 15 trở lên".
+- [ ] Menu thanh trạng thái → Chụp màn hình → "Quay màn hình (⌥⌘7)" mở thanh chuẩn bị như phím tắt. macOS 14: Cài đặt không có tab "Quay màn hình", tab Quyền không có Micro/Camera.
+- [ ] Còn cửa sổ xem lại chưa lưu (hoặc đang quay / đang lưu dở) → "Thoát ClipKeeper" → hỏi "Còn video chưa lưu"; Huỷ → app chạy tiếp; Thoát → app thoát, thư mục lưu không còn file ẩn `.ClipKeeper…`, `~/Library/Caches/ClipKeeper/Recordings` không còn bản thô.
+- [ ] Quay toàn màn hình 5K (hoặc vùng rộng > 4096 px) → lưu MP4 → video giữ nguyên độ phân giải (HEVC).
 - [ ] Để OhMyShot (hoặc app khác giữ ⌥⌘1…5) chạy → mở ClipKeeper: phím nào hoạt động thì đúng một app phản hồi (không chụp đôi); Cài đặt → Phím tắt → "Khôi phục mặc định" báo "… đang bị app khác giữ" cho các phím trùng; đổi sang tổ hợp khác → hoạt động.
 
 ## Cấu trúc
