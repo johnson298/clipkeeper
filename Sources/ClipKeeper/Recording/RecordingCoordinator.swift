@@ -24,7 +24,8 @@ final class RecordingCoordinator {
     private static let confirmCancelAfter: TimeInterval = 5
     private static let escapeKeyCode = UInt32(kVK_Escape)
     private static let confirmKeyCodes = [UInt32(kVK_Return), UInt32(kVK_ANSI_KeypadEnter)]
-    /// Chốt / huỷ file quá lâu (writer treo…) thì bỏ phiên để coordinator không kẹt ở `finishing`.
+    /// Chốt / huỷ file quá lâu (writer treo…) thì bỏ phiên để coordinator không kẹt ở `finishing`; file chốt
+    /// xong sau đó vẫn được mở để xem lại.
     private static let finishTimeout: Duration = .seconds(10)
 
     private let prefs: Preferences
@@ -390,7 +391,7 @@ final class RecordingCoordinator {
 
     private func abortStart() {
         guard phase == .starting, let recorder else { return }
-        enterFinishing()
+        enterFinishing(keepsRecording: false)
         Task { await recorder.cancel() } // `start` ném `cancelled` → runSession dọn
     }
 
@@ -431,20 +432,19 @@ final class RecordingCoordinator {
         refreshHUD()
     }
 
-    /// Dừng (nút HUD hoặc ⌥⌘7): chốt file → đóng viền/HUD/camera → `onRecorded`.
+    /// Dừng (nút HUD hoặc ⌥⌘7): chốt file → đóng viền/HUD/camera → `onRecorded`. Chốt xong sau khi watchdog đã
+    /// bỏ phiên thì vẫn mở bản quay (cửa sổ xem lại không phụ thuộc coordinator).
     private func stop() {
         guard phase == .recording, let recorder else { return }
         refreshHUD()
-        let id = enterFinishing()
+        let id = enterFinishing(keepsRecording: true)
         Task {
             do {
                 let url = try await recorder.stop()
-                guard sessionID == id else { return logStale(url) }
-                endSession()
+                closeSession(id, saved: url)
                 onRecorded(url)
             } catch {
-                guard sessionID == id else { return }
-                endSession()
+                guard closeSession(id, failedWith: error) else { return }
                 reportFailure("Không lưu được bản quay", error)
             }
         }
@@ -454,18 +454,16 @@ final class RecordingCoordinator {
     /// + toast lý do; chưa có khung nào thì chỉ toast.
     private func recordingStoppedUnexpectedly(_ reason: Error) {
         guard phase == .recording, let recorder else { return }
-        let id = enterFinishing()
+        let id = enterFinishing(keepsRecording: true)
         let message = "Quay bị dừng: \(reason.localizedDescription)"
         Task {
             do {
                 let url = try await recorder.stop()
-                guard sessionID == id else { return logStale(url) }
-                endSession()
+                closeSession(id, saved: url)
                 onRecorded(url)
                 ToastCenter.shared.show(message, symbol: "exclamationmark.triangle.fill")
             } catch {
-                guard sessionID == id else { return }
-                endSession()
+                guard closeSession(id, failedWith: error) else { return }
                 logger.error("\(message, privacy: .public); không có bản quay: \(error.localizedDescription, privacy: .public)")
                 ToastCenter.shared.show(message, symbol: "exclamationmark.triangle.fill")
             }
@@ -510,18 +508,18 @@ final class RecordingCoordinator {
     private func discardRecording() {
         // Luồng có thể đã tự dừng trong lúc hộp thoại mở.
         guard phase == .recording, let recorder else { return }
-        let id = enterFinishing()
+        let id = enterFinishing(keepsRecording: false)
         Task {
             await recorder.cancel()
             if sessionID == id { endSession() }
         }
     }
 
-    /// Đóng mọi thứ của phiên quay và về `idle`. Gọi lại nhiều lần vẫn an toàn.
-    /// Sang `finishing` + bật watchdog: quá `finishTimeout` mà chốt/huỷ chưa xong thì báo lỗi và dọn phiên
-    /// (đổi `sessionID` nên kết quả về muộn bị bỏ qua). Trả về mã phiên để task chốt kiểm tra.
+    /// Sang `finishing` + bật watchdog: quá `finishTimeout` mà chốt/huỷ chưa xong thì dọn phiên (đổi `sessionID`
+    /// để phiên mới không bị kết quả về muộn đụng tới). `keepsRecording`: đang chốt để giữ file — báo người dùng
+    /// là bản quay sẽ mở khi xong (task chốt vẫn chạy và mở nó qua `onRecorded`). Trả về mã phiên cho task chốt.
     @discardableResult
-    private func enterFinishing() -> Int {
+    private func enterFinishing(keepsRecording: Bool) -> Int {
         phase = .finishing
         dismissCancelAlert() // ⌥⌘7 / luồng tự dừng trong lúc đang hỏi "Huỷ bản quay?"
         hudTimer?.cancel()
@@ -530,16 +528,34 @@ final class RecordingCoordinator {
         finishWatchdog = Task { [weak self] in
             try? await Task.sleep(for: Self.finishTimeout)
             guard !Task.isCancelled, let self, self.sessionID == id, self.phase == .finishing else { return }
-            self.logger.error("Chốt bản quay quá \(Self.finishTimeout, privacy: .public) — bỏ phiên")
+            self.logger.error("Chốt bản quay quá \(Self.finishTimeout, privacy: .public) — bỏ phiên, chờ file ở nền")
             self.sessionID += 1
             self.endSession()
-            ToastCenter.shared.show("Không chốt được bản quay (quá thời gian)", symbol: "exclamationmark.triangle.fill")
+            guard keepsRecording else { return }
+            ToastCenter.shared.show("Bản quay đang được lưu lâu hơn bình thường — sẽ mở khi xong", symbol: "hourglass")
         }
         return id
     }
 
-    private func logStale(_ url: URL) {
-        logger.error("Bản quay chốt sau khi hết giờ chờ, giữ ở: \(url.path, privacy: .public)")
+    /// Task chốt đã có file: phiên còn là của nó thì dọn phiên; watchdog đã bỏ phiên thì chỉ ghi log.
+    private func closeSession(_ id: Int, saved url: URL) {
+        guard sessionID == id else {
+            logger.notice("Bản quay chốt xong sau khi hết giờ chờ, vẫn mở: \(url.path, privacy: .public)")
+            return
+        }
+        endSession()
+    }
+
+    /// Task chốt thất bại. true = cần báo lỗi: phiên còn là của nó (đã dọn), hoặc watchdog đã bỏ phiên và đã hứa
+    /// "sẽ mở khi xong" — trừ khi bị huỷ chủ động (thoát app).
+    private func closeSession(_ id: Int, failedWith error: Error) -> Bool {
+        guard sessionID == id else {
+            logger.error("Bản quay chốt thất bại sau khi hết giờ chờ: \(error.localizedDescription, privacy: .public)")
+            if case ScreenRecorderError.cancelled = error { return false }
+            return true
+        }
+        endSession()
+        return true
     }
 
     private func endSession() {
