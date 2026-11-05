@@ -7,6 +7,10 @@ import UniformTypeIdentifiers
 /// Lỗi khi dựng bản xem trước hoặc xuất bản quay đã sửa.
 public enum VideoExportError: LocalizedError, Equatable {
     case nothingToExport, noVideoTrack, cannotCreateSession, failed(String), cancelled
+    /// Bản sửa dài hơn `GifPlan.maxDuration`.
+    case gifTooLong
+    /// File đích trùng với bản quay gốc.
+    case overwritesSource
 
     public var errorDescription: String? {
         switch self {
@@ -15,6 +19,8 @@ public enum VideoExportError: LocalizedError, Equatable {
         case .cannotCreateSession: "Không thể khởi tạo phiên xuất video."
         case .failed(let reason): "Xuất video thất bại: \(reason)"
         case .cancelled: "Đã huỷ xuất video."
+        case .gifTooLong: "GIF chỉ hỗ trợ video tối đa 60 giây — hãy cắt ngắn hoặc lưu MP4."
+        case .overwritesSource: "Không thể lưu đè lên chính bản quay gốc — hãy chọn tên khác."
         }
     }
 }
@@ -128,23 +134,55 @@ public enum VideoExporter {
     // MARK: - Xuất
 
     /// Xuất ra `url` theo `format`; `progress` 0…1 gọi từ luồng bất kỳ. Huỷ Task → ném `.cancelled` và xoá file dở.
+    /// Ghi vào file tạm cùng thư mục rồi mới thay `url`, nên file đích đang có chỉ bị thay khi xuất thành công.
     public static func export(asset: AVAsset, edit: RecordingEdit, format: VideoFormat, to url: URL,
                               progress: @escaping @Sendable (Double) -> Void) async throws {
+        if format == .gif, edit.outputDuration > GifPlan.maxDuration { throw VideoExportError.gifTooLong }
+        if let source = (asset as? AVURLAsset)?.url, isSameFile(source, url) {
+            throw VideoExportError.overwritesSource
+        }
         let preview = try await makePreview(asset: asset, edit: edit)
-        try? FileManager.default.removeItem(at: url)
+        let staging = stagingURL(for: url)
         do {
             try Task.checkCancellation()
             switch format {
-            case .mp4: try await exportMovie(preview, fileType: .mp4, to: url, progress: progress)
-            case .mov: try await exportMovie(preview, fileType: .mov, to: url, progress: progress)
+            case .mp4: try await exportMovie(preview, fileType: .mp4, to: staging, progress: progress)
+            case .mov: try await exportMovie(preview, fileType: .mov, to: staging, progress: progress)
             case .gif: try await exportGif(preview, duration: edit.outputDuration,
-                                           size: edit.outputSize, to: url, progress: progress)
+                                           size: edit.outputSize, to: staging, progress: progress)
             }
-            progress(1)
+            try Task.checkCancellation()
+            try commit(staging, to: url)
         } catch {
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: staging)
             throw mapped(error)
         }
+        progress(1)
+    }
+
+    /// File tạm ẩn cạnh `url` (cùng ổ đĩa, để thay thế nguyên tử).
+    private static func stagingURL(for url: URL) -> URL {
+        let name = ".\(url.deletingPathExtension().lastPathComponent)-\(UUID().uuidString)"
+        return url.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(url.pathExtension)
+    }
+
+    /// Đưa file tạm vào chỗ `url`, thay file cũ nếu có.
+    private static func commit(_ staging: URL, to url: URL) throws {
+        if FileManager.default.fileExists(atPath: url.path) {
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: staging)
+        } else {
+            try FileManager.default.moveItem(at: staging, to: url)
+        }
+    }
+
+    private static func isSameFile(_ lhs: URL, _ rhs: URL) -> Bool {
+        let left = lhs.standardizedFileURL.resolvingSymlinksInPath()
+        let right = rhs.standardizedFileURL.resolvingSymlinksInPath()
+        if left.path == right.path { return true }
+        let key: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+        guard let a = try? left.resourceValues(forKeys: key).fileResourceIdentifier,
+              let b = try? right.resourceValues(forKeys: key).fileResourceIdentifier else { return false }
+        return a.isEqual(b)
     }
 
     private static func mapped(_ error: Error) -> VideoExportError {
@@ -193,8 +231,9 @@ public enum VideoExporter {
         try await run(SessionBox(session), progress: exportProgress)
     }
 
-    /// Phần tiến độ dành cho bước trộn âm thanh.
-    private static let mixdownShare = 0.1
+    /// Phần tiến độ dành cho bước trộn âm thanh. Cả hai bước đều tỉ lệ với thời lượng; bước trộn
+    /// giải mã mọi track âm thanh + đổi tốc độ `.spectral`, nên chiếm khoảng một phần tư thời gian.
+    private static let mixdownShare = 0.25
 
     /// Bản sao của `composition` với mọi track âm thanh thay bằng một track từ file đã trộn (giữ nguyên track video).
     private static func replacingAudio(of composition: AVComposition, with mixed: URL) async throws -> AVComposition {
@@ -219,8 +258,6 @@ public enum VideoExporter {
                 try? await Task.sleep(nanoseconds: progressInterval)
             }
         }
-        defer { poller.cancel() }
-
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 box.session.exportAsynchronously { continuation.resume() }
@@ -230,6 +267,9 @@ public enum VideoExporter {
         } onCancel: {
             box.session.cancelExport()
         }
+        // Dừng hẳn poller để không có giá trị tiến độ nào tới sau `progress(1)`.
+        poller.cancel()
+        await poller.value
 
         switch box.session.status {
         case .completed: return
@@ -245,7 +285,7 @@ public enum VideoExporter {
     /// Đọc mọi track âm thanh của composition (đã áp tốc độ, pitch `.spectral`) qua
     /// `AVAssetReaderAudioMixOutput` và ghi thành một track LPCM duy nhất vào file CAF tạm.
     private final class AudioMixdown: @unchecked Sendable {
-        private static let settings: [String: Any] = [
+        private static var settings: [String: Any] { [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: 48_000,
             AVNumberOfChannelsKey: 2,
@@ -253,7 +293,7 @@ public enum VideoExporter {
             AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false,
-        ]
+        ] }
 
         private let reader: AVAssetReader
         private let output: AVAssetReaderAudioMixOutput
@@ -353,8 +393,11 @@ public enum VideoExporter {
                                   progress: @escaping @Sendable (Double) -> Void) async throws {
         let times = GifPlan.frameTimes(duration: duration)
         guard !times.isEmpty else { throw VideoExportError.nothingToExport }
-        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString,
-                                                                times.count, nil) else {
+        // Ghi qua data consumer vào đúng file tạm của mình: destination theo URL tự tạo file ẩn riêng
+        // cạnh đích và bỏ sót nó khi bị huỷ trước Finalize.
+        guard let consumer = CGDataConsumer(url: url as CFURL),
+              let destination = CGImageDestinationCreateWithDataConsumer(
+                  consumer, UTType.gif.identifier as CFString, times.count, nil) else {
             throw VideoExportError.cannotCreateSession
         }
         let fileProperties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary
@@ -374,7 +417,8 @@ public enum VideoExporter {
         for (index, seconds) in times.enumerated() {
             try Task.checkCancellation()
             let (image, _) = try await generator.image(at: time(seconds))
-            CGImageDestinationAddImage(destination, image, frameProperties)
+            // `image(at:)` là async nên không bọc được trong autoreleasepool; bọc phần ImageIO.
+            autoreleasepool { CGImageDestinationAddImage(destination, image, frameProperties) }
             progress(Double(index + 1) / Double(times.count + 1))
         }
         try Task.checkCancellation()

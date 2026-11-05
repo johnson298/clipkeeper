@@ -12,6 +12,8 @@ public enum VideoFormat: String, CaseIterable, Codable, Sendable {
 public enum GifPlan {
     public static let framesPerSecond: Double = 12
     public static let maxSide: CGFloat = 960
+    /// GIF giữ mọi khung trong bộ nhớ tới lúc ghi xong, nên giới hạn thời lượng (giây).
+    public static let maxDuration: Double = 60
 
     /// Thời điểm (giây, theo video đã sửa) của từng khung: 0, 1/12, 2/12… < duration.
     public static func frameTimes(duration: Double) -> [Double] {

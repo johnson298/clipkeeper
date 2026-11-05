@@ -457,6 +457,100 @@ struct VideoExporterTests {
 
         #expect(throws: VideoExportError.cancelled) { try result.get() }
         #expect(!FileManager.default.fileExists(atPath: output.path))
+        let strays = try Self.strayFiles(in: space, keeping: [source])
+        #expect(strays.isEmpty, "file sót lại: \(strays)")
+    }
+
+    /// File trong thư mục test ngoài các file được giữ (bắt file tạm bị bỏ sót).
+    private static func strayFiles(in space: Workspace, keeping kept: [URL]) throws -> [String] {
+        let names = Set(kept.map(\.lastPathComponent))
+        return try FileManager.default.contentsOfDirectory(atPath: space.directory.path)
+            .filter { !names.contains($0) }
+    }
+
+    @Test("huỷ giữa chừng không làm mất file đích đang có", arguments: [VideoFormat.mp4, .gif])
+    func cancellationKeepsExistingTarget(format: VideoFormat) async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, audioTracks: 2)
+        let output = space.file("out.\(format.fileExtension)")
+        let original = Data("bản cũ".utf8)
+        try original.write(to: output)
+        let edit = Self.freshEdit()
+        let canceller = CancelOnProgress()
+
+        let task = Task {
+            try await Self.export(source, edit: edit, format: format, to: output) { _ in canceller.progressed() }
+        }
+        canceller.attach(task)
+        let result = await task.result
+
+        #expect(throws: VideoExportError.cancelled) { try result.get() }
+        #expect(try Data(contentsOf: output) == original)
+        let strays = try Self.strayFiles(in: space, keeping: [source, output])
+        #expect(strays.isEmpty, "file sót lại: \(strays)")
+    }
+
+    @Test("xuất lỗi không làm mất file đích đang có")
+    func failureKeepsExistingTarget() async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, audioTracks: 0)
+        let output = space.file("out.gif")
+        let original = Data("bản cũ".utf8)
+        try original.write(to: output)
+        // Bản sửa dài hơn giới hạn GIF → lỗi trước khi giải mã khung nào.
+        let edit = RecordingEdit(sourceDuration: GifPlan.maxDuration + 1, videoSize: Self.size)
+
+        await #expect(throws: VideoExportError.gifTooLong) {
+            try await Self.export(source, edit: edit, format: .gif, to: output)
+        }
+        #expect(try Data(contentsOf: output) == original)
+    }
+
+    @Test("GIF dài quá giới hạn thì báo lỗi trước khi giải mã")
+    func gifLongerThanLimitThrows() async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, audioTracks: 0)
+        let output = space.file("out.gif")
+        let edit = RecordingEdit(sourceDuration: GifPlan.maxDuration + 0.5, videoSize: Self.size)
+
+        await #expect(throws: VideoExportError.gifTooLong) {
+            try await Self.export(source, edit: edit, format: .gif, to: output)
+        }
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+        #expect(VideoExportError.gifTooLong.errorDescription
+            == "GIF chỉ hỗ trợ video tối đa 60 giây — hãy cắt ngắn hoặc lưu MP4.")
+    }
+
+    @Test("xuất thành công thì thay file đích đang có")
+    func successReplacesExistingTarget() async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, audioTracks: 1)
+        let output = space.file("out.mp4")
+        try Data("bản cũ".utf8).write(to: output)
+
+        try await Self.export(source, edit: Self.freshEdit(), format: .mp4, to: output)
+
+        let video = try await Self.tracks(of: output, .video)
+        #expect(video.count == 1)
+        let strays = try Self.strayFiles(in: space, keeping: [source, output])
+        #expect(strays.isEmpty, "file sót lại: \(strays)")
+    }
+
+    @Test("không cho ghi đè lên chính bản quay gốc")
+    func exportingOverSourceThrows() async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, audioTracks: 1)
+        let before = try Data(contentsOf: source)
+
+        await #expect(throws: VideoExportError.overwritesSource) {
+            try await Self.export(source, edit: Self.freshEdit(), format: .mov, to: source)
+        }
+        #expect(try Data(contentsOf: source) == before)
     }
 
     @Test("preview áp dụng cắt, tốc độ và crop")
