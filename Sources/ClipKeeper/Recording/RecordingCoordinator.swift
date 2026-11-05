@@ -396,9 +396,7 @@ final class RecordingCoordinator {
 
     /// `~/Library/Caches/ClipKeeper/Recordings/<UUID>.mov` — bản thô, chờ xem lại / xuất.
     private static func makeOutputURL() throws -> URL {
-        let caches = try FileManager.default.url(
-            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let folder = caches.appendingPathComponent("ClipKeeper/Recordings", isDirectory: true)
+        let folder = try RawRecordingCache.folderURL()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
     }

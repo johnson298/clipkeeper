@@ -194,5 +194,17 @@ public struct RecordingEdit: Equatable, Sendable {
         return last.sourceEnd
     }
 
+    /// Như `outputTime(forSource:)`, nhưng mốc bị cắt/xoá thì về đầu phần giữ lại kế tiếp
+    /// (không còn phần nào sau mốc → cuối bản xuất). Dùng để giữ đầu phát khi bản sửa đổi.
+    public func nearestOutputTime(forSource time: Double) -> Double {
+        if let exact = outputTime(forSource: time) { return exact }
+        var accumulated = 0.0
+        for piece in pieces {
+            if piece.sourceStart >= time { return accumulated }
+            accumulated += piece.outputDuration
+        }
+        return accumulated
+    }
+
     public var outputSize: CGSize { crop?.size ?? videoSize }
 }

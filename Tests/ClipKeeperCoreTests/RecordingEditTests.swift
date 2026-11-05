@@ -144,4 +144,24 @@ struct RecordingEditTests {
         #expect(edit.outputTime(forSource: 3) == nil)
         #expect(near(edit.outputTime(forSource: 6), 3))
     }
+
+    @Test("nearestOutputTime: mốc bị xoá/cắt nhảy tới phần giữ lại kế tiếp")
+    func nearestOutputTimeSnapsForward() {
+        var edit = fresh()
+        edit.split(at: 3)
+        edit.split(at: 6)
+        edit.setRemoved(true, segmentAt: 1)
+        edit.setTrim(start: 1, end: 9)
+        #expect(near(edit.nearestOutputTime(forSource: 2), 1))
+        #expect(near(edit.nearestOutputTime(forSource: 4), 2))
+        #expect(near(edit.nearestOutputTime(forSource: 0.5), 0))
+        #expect(near(edit.nearestOutputTime(forSource: 9.5), edit.outputDuration))
+    }
+
+    @Test("nearestOutputTime: bản rỗng về 0")
+    func nearestOutputTimeOnEmptyEdit() {
+        var edit = fresh()
+        edit.setRemoved(true, segmentAt: 0)
+        #expect(edit.nearestOutputTime(forSource: 5) == 0)
+    }
 }

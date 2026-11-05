@@ -84,6 +84,7 @@ final class AppModel {
         registerHotkeys()
         askForAccessibilityOnce()
         startAutoCleanup()
+        cleanUpRawRecordings()
         #if DEBUG
         if CommandLine.arguments.contains("--show-panel") {
             Task { try? await Task.sleep(for: .milliseconds(500)); togglePanel() }
@@ -158,6 +159,27 @@ final class AppModel {
     // MARK: - Tự dọn theo thời gian
 
     static let cleanupInterval: TimeInterval = 3_600
+
+    /// Xoá bản quay thô cũ hơn `RawRecordingCache.maxAge` (app thoát khi cửa sổ xem lại còn mở). Chạy lúc khởi động,
+    /// trước khi có cửa sổ xem lại nào, ngoài luồng chính.
+    private func cleanUpRawRecordings() {
+        let logger = logger
+        Task.detached(priority: .utility) {
+            do {
+                let folder = try RawRecordingCache.folderURL()
+                let cutoff = Date().addingTimeInterval(-RawRecordingCache.maxAge)
+                for url in try RawRecordingCache.staleFiles(in: folder, olderThan: cutoff) {
+                    do {
+                        try FileManager.default.removeItem(at: url)
+                    } catch {
+                        logger.error("Không xoá được bản quay thô cũ \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    }
+                }
+            } catch {
+                logger.error("Không dọn được bản quay thô: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
 
     private func startAutoCleanup() {
         runAutoCleanup()

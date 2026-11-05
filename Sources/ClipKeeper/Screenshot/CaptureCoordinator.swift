@@ -78,11 +78,9 @@ final class CaptureCoordinator {
     @available(macOS 15, *)
     private func recordingCoordinator() -> RecordingCoordinator {
         if let existing = recordingStorage as? RecordingCoordinator { return existing }
+        let prefs = prefs
         let coordinator = RecordingCoordinator(prefs: prefs, hotkeys: hotkeys) { url in
-            // Tạm thời cho Task 7: Task 8 thay bằng mở cửa sổ xem lại (RecordingReviewController).
-            ToastCenter.shared.show("Đã quay xong", symbol: "checkmark.circle.fill", actionTitle: "Mở") {
-                NSWorkspace.shared.open(url)
-            }
+            RecordingReviewController.open(rawURL: url, prefs: prefs)
         }
         recordingStorage = coordinator
         return coordinator
