@@ -582,6 +582,7 @@ final class RecordingCoordinator {
         return true
     }
 
+    /// Đóng mọi thứ của phiên quay và về `idle`. Gọi lại nhiều lần vẫn an toàn.
     private func endSession() {
         dismissCancelAlert()
         finishWatchdog?.cancel()

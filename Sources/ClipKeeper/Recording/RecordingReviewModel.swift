@@ -5,9 +5,9 @@ import OSLog
 
 /// Trạng thái cửa sổ "Xem lại video": bản sửa + lịch sử hoàn tác, đầu phát, trạng thái xuất.
 ///
-/// Mọi thay đổi bản sửa đi qua `apply` / `undo` / `redo` → dựng lại bản xem trước (debounce `rebuildDelay`)
-/// và gọi `onEditChanged`. Đầu phát lưu theo thời gian *bản xem trước* (`playheadOutput`); quy về bản thô
-/// bằng `playheadSource`. Crop không áp vào bản xem trước — Task 9 vẽ lớp tối khi `isCropping`.
+/// Mọi thay đổi bản sửa đi qua `apply` / `undo` / `redo` → dựng lại bản xem trước (debounce `rebuildDelay`).
+/// Đầu phát lưu theo thời gian *bản xem trước* (`playheadOutput`); quy về bản thô bằng `playheadSource`.
+/// Crop không áp vào bản xem trước — `VideoCropOverlay` vẽ khung crop lên hình.
 @MainActor
 @Observable
 final class RecordingReviewModel {
@@ -26,11 +26,10 @@ final class RecordingReviewModel {
     private(set) var edit: RecordingEdit
     /// Đoạn đang chọn (chỉ số trong `edit.segments`); tự bỏ khi không còn hợp lệ.
     var selectedSegment: Int?
-    /// Đang chỉnh khung crop trên hình (Task 9 vẽ lớp phủ).
+    /// Đang chỉnh khung crop trên hình (`VideoCropOverlay`).
     var isCropping = false
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
-    @ObservationIgnored var onEditChanged: (() -> Void)?
 
     // MARK: Phát
 
@@ -87,7 +86,6 @@ final class RecordingReviewModel {
         edit = history.current
         if let selected = selectedSegment, !edit.segments.indices.contains(selected) { selectedSegment = nil }
         scheduleRebuild()
-        onEditChanged?()
     }
 
     // MARK: - Lệnh sửa (thanh công cụ / phím)
