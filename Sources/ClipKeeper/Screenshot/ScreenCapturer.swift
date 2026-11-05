@@ -142,6 +142,20 @@ enum ScreenCapturer {
         return try await image(filter: filter, config: config)
     }
 
+    // MARK: - Quay màn hình
+
+    /// Màn hình cần quay cùng các app cần loại khỏi bản quay (app mình) — để `ScreenRecorder` dựng filter.
+    static func recordingTarget(for screen: NSScreen) async throws -> (SCDisplay, [SCRunningApplication]) {
+        let content = try await shareableContent()
+        guard let display = display(for: screen, in: content) else { throw ScreenCaptureError.displayNotFound }
+        return (display, ownApplications(in: content))
+    }
+
+    /// Cửa sổ đang hiện có mã `id` (vd. khung camera của app mình); nil nếu không còn trên màn hình.
+    static func shareableWindow(id: CGWindowID) async throws -> SCWindow? {
+        try await shareableContent().windows.first { $0.windowID == id }
+    }
+
     // MARK: - Nội bộ
 
     private static func shareableContent() async throws -> SCShareableContent {
