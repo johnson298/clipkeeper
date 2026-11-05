@@ -78,16 +78,19 @@ struct VideoExporterTests {
 
     // MARK: - Video tổng hợp
 
-    /// Video 10 fps cỡ 64×48: giây đầu góc trên-trái 32×24 đỏ, phần còn lại xanh lá; sau đó toàn xanh dương.
-    /// Mỗi track âm thanh là sine 440 Hz, 48 kHz, mono (mã hoá AAC).
-    static func makeSampleVideo(in directory: URL, duration: Double = duration, audioTracks: Int) async throws -> URL {
+    /// Video 10 fps (mặc định 64×48, H.264): giây đầu góc trên-trái đỏ, phần còn lại xanh lá; sau đó toàn xanh dương.
+    /// Mỗi track âm thanh là sine 440 Hz, 48 kHz, mono (mã hoá AAC). `audioStarts[i]`: giây track `i` bắt đầu có
+    /// mẫu (bội số 0,1 s; trước đó track trống); track trong `silentTracks` chỉ chứa mẫu 0.
+    static func makeSampleVideo(in directory: URL, duration: Double = duration, audioTracks: Int,
+                                size: CGSize = size, codec: AVVideoCodecType = .h264,
+                                audioStarts: [Double] = [], silentTracks: Set<Int> = []) async throws -> URL {
         let url = directory.appendingPathComponent("source.mov")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let width = Int(size.width)
         let height = Int(size.height)
 
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoCodecKey: codec,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
         ])
@@ -123,10 +126,14 @@ struct VideoExporterTests {
             }
             return adaptor.append(buffer, withPresentationTime: time)
         }]
-        for input in audios {
-            feeders.append(Feeder(input: input, count: frameCount) { index in
-                guard let sample = try? makeSineBuffer(startSample: index * samplesPerFrame, count: samplesPerFrame,
-                                                       sampleRate: sampleRate) else { return false }
+        for (track, input) in audios.enumerated() {
+            let firstFrame = Int(((audioStarts.indices.contains(track) ? audioStarts[track] : 0) * Double(fps))
+                .rounded())
+            let amplitude = silentTracks.contains(track) ? 0 : 0.5
+            feeders.append(Feeder(input: input, count: frameCount - firstFrame) { index in
+                guard let sample = try? makeSineBuffer(startSample: (firstFrame + index) * samplesPerFrame,
+                                                       count: samplesPerFrame, sampleRate: sampleRate,
+                                                       amplitude: amplitude) else { return false }
                 return input.append(sample)
             })
         }
@@ -204,7 +211,8 @@ struct VideoExporterTests {
         return buffer
     }
 
-    private static func makeSineBuffer(startSample: Int, count: Int, sampleRate: Int) throws -> CMSampleBuffer {
+    private static func makeSineBuffer(startSample: Int, count: Int, sampleRate: Int,
+                                       amplitude: Double) throws -> CMSampleBuffer {
         var description = AudioStreamBasicDescription(
             mSampleRate: Float64(sampleRate), mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
@@ -218,7 +226,7 @@ struct VideoExporterTests {
 
         let samples: [Int16] = (0..<count).map { offset in
             let phase = 2 * Double.pi * 440 * Double(startSample + offset) / Double(sampleRate)
-            return Int16(sin(phase) * 0.5 * Double(Int16.max))
+            return Int16(sin(phase) * amplitude * Double(Int16.max))
         }
         let length = count * 2
         var block: CMBlockBuffer?
@@ -626,5 +634,41 @@ struct VideoExporterTests {
         for url in saved {
             #expect(try await Self.tracks(of: url, .video).count == 1)
         }
+    }
+
+    // MARK: - HEVC khi quá giới hạn H.264
+
+    @Test("khung rộng hơn giới hạn H.264 thì xuất HEVC, giữ nguyên kích thước", arguments: [VideoFormat.mp4, .mov])
+    func oversizedFrameExportsHEVC(format: VideoFormat) async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let size = CGSize(width: 4352, height: 128)
+        try #require(!H264Limits.fits(size))
+        let source = try await Self.makeSampleVideo(in: space.directory, duration: 0.3, audioTracks: 1,
+                                                    size: size, codec: .hevc)
+        let output = space.file("wide.\(format.fileExtension)")
+        let edit = RecordingEdit(sourceDuration: 0.3, videoSize: size)
+
+        let saved = try await Self.export(source, edit: edit, format: format, to: output)
+
+        let video = try #require(try await Self.tracks(of: saved, .video).first)
+        let (natural, formats) = try await video.load(.naturalSize, .formatDescriptions)
+        #expect(natural == size)
+        let codec = try #require(formats.first.map(CMFormatDescriptionGetMediaSubType))
+        #expect(codec == kCMVideoCodecType_HEVC)
+    }
+
+    @Test("khung trong giới hạn H.264 thì vẫn xuất H.264")
+    func regularFrameExportsH264() async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        let source = try await Self.makeSampleVideo(in: space.directory, duration: 0.5, audioTracks: 0)
+        let edit = RecordingEdit(sourceDuration: 0.5, videoSize: Self.size)
+
+        let saved = try await Self.export(source, edit: edit, format: .mp4, to: space.file("out.mp4"))
+
+        let video = try #require(try await Self.tracks(of: saved, .video).first)
+        let formats = try await video.load(.formatDescriptions)
+        #expect(formats.first.map(CMFormatDescriptionGetMediaSubType) == kCMVideoCodecType_H264)
     }
 }

@@ -40,9 +40,6 @@ public enum RecordingAudioSource: Hashable, Sendable {
 public final class RecordingWriter: @unchecked Sendable {
     public let queue = DispatchQueue(label: "com.clipkeeper.screen-recorder", qos: .userInitiated)
 
-    /// H.264 tối đa 4096 px mỗi cạnh và 4096×2304 px mỗi khung (level 5.2) — lớn hơn thì ghi HEVC.
-    private static let maxH264Side = 4096
-    private static let maxH264Pixels = 4096 * 2304
     /// Bit/pixel/khung cho bản thô (sẽ được xuất lại) — đủ nét cho chữ trên màn hình.
     private static let bitsPerPixel = 0.12
     private static let keyFrameSeconds = 2
@@ -342,7 +339,8 @@ public final class RecordingWriter: @unchecked Sendable {
     // MARK: - Cấu hình
 
     private static func videoSettings(width: Int, height: Int, fps: Int) -> [String: Any] {
-        let fitsH264 = max(width, height) <= maxH264Side && width * height <= maxH264Pixels
+        // Quá giới hạn H.264 (`H264Limits`) thì ghi HEVC.
+        let fitsH264 = H264Limits.fits(width: width, height: height)
         let bitRate = Int(Double(width * height * fps) * bitsPerPixel)
         return [
             AVVideoCodecKey: fitsH264 ? AVVideoCodecType.h264 : AVVideoCodecType.hevc,

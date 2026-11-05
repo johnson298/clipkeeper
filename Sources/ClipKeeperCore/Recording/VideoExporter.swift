@@ -158,8 +158,10 @@ public enum VideoExporter {
         do {
             try Task.checkCancellation()
             switch format {
-            case .mp4: try await exportMovie(preview, fileType: .mp4, to: staging, progress: progress)
-            case .mov: try await exportMovie(preview, fileType: .mov, to: staging, progress: progress)
+            case .mp4: try await exportMovie(preview, fileType: .mp4, size: edit.outputSize, to: staging,
+                                             progress: progress)
+            case .mov: try await exportMovie(preview, fileType: .mov, size: edit.outputSize, to: staging,
+                                             progress: progress)
             case .gif: try await exportGif(preview, duration: edit.outputDuration,
                                            size: edit.outputSize, to: staging, progress: progress)
             }
@@ -269,7 +271,9 @@ public enum VideoExporter {
         init(_ session: AVAssetExportSession) { self.session = session }
     }
 
-    private static func exportMovie(_ preview: VideoPreview, fileType: AVFileType, to url: URL,
+    /// `size`: kích thước khung xuất (sau crop) — quá giới hạn H.264 thì xuất HEVC để giữ nguyên độ phân giải
+    /// (preset H.264 sẽ thu nhỏ khung, vd. 5K → 3840 px).
+    private static func exportMovie(_ preview: VideoPreview, fileType: AVFileType, size: CGSize, to url: URL,
                                     progress: @escaping @Sendable (Double) -> Void) async throws {
         let audioTracks = preview.composition.tracks(withMediaType: .audio)
         var asset: AVAsset = preview.composition
@@ -291,8 +295,12 @@ public enum VideoExporter {
             exportProgress = { progress(mixdownShare + $0 * (1 - mixdownShare)) }
         }
 
-        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+        let preset = H264Limits.fits(size) ? AVAssetExportPresetHighestQuality : AVAssetExportPresetHEVCHighestQuality
+        guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
             throw VideoExportError.cannotCreateSession
+        }
+        guard session.supportedFileTypes.contains(fileType) else {
+            throw VideoExportError.failed("máy này không hỗ trợ xuất video \(Int(size.width))×\(Int(size.height)) px")
         }
         session.outputURL = url
         session.outputFileType = fileType
