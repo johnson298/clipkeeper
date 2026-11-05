@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import ClipKeeperCore
 import SwiftUI
 
@@ -24,17 +25,9 @@ final class RecordingHUDModel {
 
 private struct RecordingHUDView: View {
     let model: RecordingHUDModel
-    @State private var isDotDimmed = false
-
     var body: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(model.isPaused ? Color.yellow : Color.red)
-                .frame(width: 9, height: 9)
-                .opacity(!model.isPaused && isDotDimmed ? 0.25 : 1)
-                .animation(
-                    model.isPaused ? .default : .easeInOut(duration: 0.8).repeatForever(autoreverses: true),
-                    value: isDotDimmed)
+            pulsingDot
             Text(RecordingHUDModel.format(model.elapsed))
                 .font(.system(size: 13, weight: .medium).monospacedDigit())
             if model.isPaused {
@@ -54,7 +47,19 @@ private struct RecordingHUDView: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(VisualEffectBackground(material: .hudWindow))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onAppear { isDotDimmed = true }
+    }
+}
+
+private extension RecordingHUDView {
+    /// Chấm đỏ nhấp nháy theo thời gian khi đang quay; đứng yên màu vàng khi tạm dừng (không giữ trạng thái nên tiếp tục là chạy lại ngay).
+    var pulsingDot: some View {
+        TimelineView(.animation(paused: model.isPaused)) { context in
+            let phase = context.date.timeIntervalSinceReferenceDate * 2 * .pi / 1.6
+            Circle()
+                .fill(model.isPaused ? Color.yellow : Color.red)
+                .frame(width: 9, height: 9)
+                .opacity(model.isPaused ? 1 : 0.625 + 0.375 * cos(phase))
+        }
     }
 }
 
@@ -81,50 +86,53 @@ private struct CountdownView: View {
 final class RecordingChrome {
     private static let borderOutset: CGFloat = 4
     private static let countdownFrom = 3
-    private static let escapeKeyCode: UInt16 = 53
+    private static let escapeKeyCode = UInt32(kVK_Escape)
 
     private let screen: NSScreen
     private let region: CGRect
     private var borderPanel: NSPanel?
     private var hudPanel: KeyablePanel?
     private var countdownPanel: KeyablePanel?
-    private var keyMonitor: Any?
+    private let hotkeys: HotkeyCenter
+    private var escapeToken: UInt32?
     private var isCancelled = false
+    /// Tăng mỗi lần bắt đầu/đóng: lần đếm cũ nhận ra mình đã bị thay thế và thoát mà không phá lần mới.
+    private var generation = 0
 
     /// `region`: toạ độ Cocoa toàn cục.
-    init(screen: NSScreen, region: CGRect) {
+    init(screen: NSScreen, region: CGRect, hotkeys: HotkeyCenter) {
+        self.hotkeys = hotkeys
         self.screen = screen
         self.region = region
     }
 
     /// Hiện 3-2-1 giữa vùng. `false` = bị huỷ (Esc hoặc task bị huỷ); `onCancel` chỉ gọi khi người dùng bấm Esc.
     func countdown(onCancel: @escaping () -> Void) async -> Bool {
+        endCountdown() // lần đếm trước (nếu còn) phải kết thúc hẳn, không rò đăng ký phím
         isCancelled = false
+        generation += 1
+        let mine = generation
         let hosting = NSHostingView(rootView: CountdownView(number: Self.countdownFrom))
         let size = hosting.fittingSize
         let frame = CGRect(
             x: region.midX - size.width / 2, y: region.midY - size.height / 2, width: size.width, height: size.height)
         let panel = makePanel(frame: frame, hasShadow: false)
+        panel.ignoresMouseEvents = true
         panel.contentView = hosting
-        // Panel là key nên nhận Esc dù app không active; monitor local bắt phím đó.
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == Self.escapeKeyCode else { return event }
-            MainActor.assumeIsolated {
-                guard let self, !self.isCancelled else { return }
-                self.isCancelled = true
-                onCancel()
-            }
-            return nil
+        // Esc là phím tắt Carbon tạm: hoạt động dù app không active, và bị nuốt (app bên dưới không nhận).
+        escapeToken = hotkeys.registerTemporary(keyCode: Self.escapeKeyCode) { [weak self] in
+            guard let self, !self.isCancelled else { return }
+            self.isCancelled = true
+            onCancel()
         }
         panel.orderFrontRegardless()
-        panel.makeKey()
         countdownPanel = panel
-        defer { endCountdown() }
+        defer { if generation == mine { endCountdown() } }
 
         for number in stride(from: Self.countdownFrom, through: 1, by: -1) {
             hosting.rootView = CountdownView(number: number)
             try? await Task.sleep(for: .seconds(1))
-            if isCancelled || Task.isCancelled { return false }
+            if isCancelled || Task.isCancelled || generation != mine { return false }
         }
         return true
     }
@@ -148,6 +156,7 @@ final class RecordingChrome {
     }
 
     func close() {
+        generation += 1
         endCountdown()
         for panel in [borderPanel, hudPanel] {
             panel?.orderOut(nil)
@@ -158,8 +167,8 @@ final class RecordingChrome {
     }
 
     private func endCountdown() {
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
+        if let escapeToken { hotkeys.unregisterTemporary(escapeToken) }
+        escapeToken = nil
         countdownPanel?.orderOut(nil)
         countdownPanel?.contentView = nil
         countdownPanel = nil

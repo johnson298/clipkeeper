@@ -24,7 +24,7 @@ final class CameraBubbleWindow {
     private var panel: NSPanel?
     private var session: AVCaptureSession?
 
-    /// Mở camera mặc định, hiện khung tròn tại `CameraBubblePlacement.frame(in: region)` (toạ độ Cocoa).
+    /// Người gọi phải đã có quyền camera. Mở camera mặc định, hiện khung tròn tại `CameraBubblePlacement.frame(in: region)` (toạ độ Cocoa).
     func show(in region: CGRect) throws {
         close()
         guard let device = AVCaptureDevice.default(for: .video) else { throw CameraBubbleError.noCamera }
