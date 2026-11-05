@@ -30,11 +30,15 @@ private struct RecordingHUDView: View {
             pulsingDot
             Text(RecordingHUDModel.format(model.elapsed))
                 .font(.system(size: 13, weight: .medium).monospacedDigit())
-            if model.isPaused {
-                Text("Tạm dừng").foregroundStyle(.yellow)
-            }
+            // Luôn giữ chỗ cho nhãn: panel HUD có kích thước cố định (đo lúc chưa dừng), nếu nhãn chen vào thì
+            // nội dung tràn panel và nút tạm dừng dịch sang phải ~40 pt — cú bấm "Tiếp tục" trượt nút.
+            Text("Tạm dừng")
+                .foregroundStyle(.yellow)
+                .opacity(model.isPaused ? 1 : 0)
+                .accessibilityHidden(!model.isPaused)
             Button { model.onPauseToggle() } label: {
                 Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
+                    .frame(width: 14)
             }
             .buttonStyle(.plain)
             .help(model.isPaused ? "Tiếp tục" : "Tạm dừng")

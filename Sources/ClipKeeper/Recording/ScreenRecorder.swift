@@ -17,27 +17,7 @@ struct RecordingOptions {
     let visibleWindowIDs: [CGWindowID]
 }
 
-enum ScreenRecorderError: LocalizedError {
-    case alreadyStarted
-    case emptyRegion
-    case noFrames
-    case cannotCreateWriter
-    case writerFailed(String?)
-    case cancelled
-
-    var errorDescription: String? {
-        switch self {
-        case .alreadyStarted: "Bản quay này đã được bắt đầu."
-        case .emptyRegion: "Vùng quay trống."
-        case .noFrames: "Chưa quay được khung hình nào."
-        case .cannotCreateWriter: "Không thể tạo file quay."
-        case .writerFailed(let reason): "Ghi file quay thất bại\(reason.map { ": \($0)" } ?? ".")"
-        case .cancelled: "Đã huỷ bản quay."
-        }
-    }
-}
-
-/// Quay một vùng màn hình (kèm âm thanh hệ thống / micro) ra file `.mov` qua ScreenCaptureKit + `RecordingSink`.
+/// Quay một vùng màn hình (kèm âm thanh hệ thống / micro) ra file `.mov` qua ScreenCaptureKit + `RecordingWriter`.
 /// Tạm dừng liền mạch: mẫu trong lúc dừng bị bỏ, mẫu sau đó lùi mốc thời gian (`RecordingClock`).
 ///
 /// Mỗi đối tượng dùng cho đúng một lần quay: `start` → (`pause`/`resume`)* → `stop` hoặc `cancel`.
@@ -60,7 +40,7 @@ final class ScreenRecorder {
     private var stream: SCStream?
     private var sink: RecordingSink?
     private var finishing: Task<URL, Error>?
-    /// Bản sao đồng hồ phía main để tính `elapsed`; nhận đúng các mốc pause/resume gửi cho sink.
+    /// Bản sao đồng hồ phía main để tính `elapsed`; nhận đúng các mốc pause/resume gửi cho writer.
     private var clock = RecordingClock()
     private var startTime: Double?
     private var stopTime: Double?
@@ -94,16 +74,19 @@ final class ScreenRecorder {
             try ensureStarting()
             try FileManager.default.createDirectory(at: outputURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            let sink = try RecordingSink(url: outputURL, width: config.width, height: config.height,
-                                         fps: Self.framesPerSecond(options.fps), audioSources: audioSources,
-                                         clock: clock, onStop: { [weak self] error in
-                                             Task { @MainActor [weak self] in self?.streamDidStop(with: error) }
-                                         })
+            let onStop: @Sendable (Error) -> Void = { [weak self] error in
+                Task { @MainActor [weak self] in self?.streamDidStop(with: error) }
+            }
+            let writer = try RecordingWriter(url: outputURL, width: config.width, height: config.height,
+                                             fps: Self.framesPerSecond(options.fps),
+                                             audioSources: audioSources.map(\.source), clock: clock,
+                                             onFailure: onStop)
+            let sink = RecordingSink(writer: writer, onStop: onStop)
             self.sink = sink
             let stream = SCStream(filter: filter, configuration: config, delegate: sink)
             self.stream = stream
-            for type in [SCStreamOutputType.screen] + audioSources {
-                try stream.addStreamOutput(sink, type: type, sampleHandlerQueue: sink.queue)
+            for type in [SCStreamOutputType.screen] + audioSources.map(\.output) {
+                try stream.addStreamOutput(sink, type: type, sampleHandlerQueue: writer.queue)
             }
             try await stream.startCapture()
             try ensureStarting()
@@ -115,22 +98,24 @@ final class ScreenRecorder {
         }
     }
 
-    /// Dừng được cả khi đang `start()`: đồng hồ main ghi lại, sink tạo sau nhận bản sao đồng hồ đó,
+    /// Dừng được cả khi đang `start()`: đồng hồ main ghi lại, writer tạo sau nhận bản sao đồng hồ đó,
     /// nên UI và bản quay luôn khớp nhau.
     func pause() {
         guard phase == .starting || phase == .recording, !isPaused else { return }
         let now = Self.hostTime()
         clock.pause(at: now)
-        sink?.pause(at: now)
+        sink?.writer.pause(at: now)
         isPaused = true
+        logger.info("Tạm dừng quay ở \(self.elapsed, format: .fixed(precision: 2)) s")
     }
 
     func resume() {
         guard phase == .starting || phase == .recording, isPaused else { return }
         let now = Self.hostTime()
         clock.resume(at: now)
-        sink?.resume(at: now)
+        sink?.writer.resume(at: now)
         isPaused = false
+        logger.info("Tiếp tục quay ở \(self.elapsed, format: .fixed(precision: 2)) s")
     }
 
     /// Chốt file (.mov). Ném lỗi nếu chưa có khung hình nào. Gọi khi đang `start()` thì huỷ việc khởi động
@@ -168,8 +153,8 @@ final class ScreenRecorder {
 
     // MARK: - Nội bộ
 
-    private var audioSources: [SCStreamOutputType] {
-        (options.systemAudio ? [.audio] : []) + (options.microphone ? [.microphone] : [])
+    private var audioSources: [(output: SCStreamOutputType, source: RecordingAudioSource)] {
+        (options.systemAudio ? [(.audio, .system)] : []) + (options.microphone ? [(.microphone, .microphone)] : [])
     }
 
     /// Bắt đầu chốt file (một lần duy nhất); lần gọi sau trả về cùng task. nil nếu chưa từng quay.
@@ -189,10 +174,10 @@ final class ScreenRecorder {
                 logger.debug("stopCapture: \(error.localizedDescription, privacy: .public)")
             }
             if discarding {
-                await sink.discard()
+                await sink.writer.discard()
                 throw ScreenRecorderError.cancelled
             }
-            return try await sink.finish(at: stoppedAt)
+            return try await sink.writer.finish(at: stoppedAt)
         }
         finishing = task
         return task
@@ -219,7 +204,7 @@ final class ScreenRecorder {
             // Có thể chưa từng chạy — lỗi ở đây không còn ý nghĩa.
             try? await stream.stopCapture()
         }
-        await sink?.discard()
+        await sink?.writer.discard()
         stream = nil
         sink = nil
     }
