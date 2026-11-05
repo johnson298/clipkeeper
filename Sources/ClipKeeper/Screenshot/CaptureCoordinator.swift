@@ -40,9 +40,18 @@ final class CaptureCoordinator {
         case .captureText: startOverlay(mode: .ocr)
         case .captureWindow: startWindowPicker()
         case .scrollingCapture: startOverlay(mode: .scrolling)
+        case .recordScreen:
+            guard #available(macOS 15, *) else {
+                ToastCenter.shared.show("Quay màn hình cần macOS 15 trở lên", symbol: "exclamationmark.triangle.fill")
+                return
+            }
+            startRecording()
         default: break
         }
     }
+
+    /// Bắt đầu quay màn hình. Task 7 điền phần thân.
+    private func startRecording() {}
 
     private func captureFullScreen() {
         isCapturing = true

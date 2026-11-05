@@ -56,4 +56,10 @@ struct HotkeyComboTests {
     @Test func allDefaultCombosAreUnique() {
         #expect(Set(HotkeyAction.allCases.map(\.defaultCombo)).count == HotkeyAction.allCases.count)
     }
+
+    @Test func recordScreenDefaultsToOptionCommand7() {
+        #expect(HotkeyAction.allCases.last == .recordScreen)
+        #expect(HotkeyAction.recordScreen.title == "Quay màn hình")
+        #expect(HotkeyAction.recordScreen.defaultCombo == HotkeyCombo(keyCode: 26, modifiers: [.option, .command], key: "7"))
+    }
 }

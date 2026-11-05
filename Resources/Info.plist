@@ -30,5 +30,9 @@
 	<string>ClipKeeper — quản lý clipboard cá nhân</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>ClipKeeper thu tiếng mic khi bạn quay màn hình có thuyết minh.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ClipKeeper hiện khung camera quay mặt bạn trong video quay màn hình.</string>
 </dict>
 </plist>

@@ -59,6 +59,8 @@ public enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
     case captureText
     case quickCapture
     case scrollingCapture
+    // Quay màn hình — thêm ở cuối.
+    case recordScreen
 
     public var id: String { rawValue }
 
@@ -74,6 +76,7 @@ public enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .captureText: "Chụp chữ (OCR)"
         case .quickCapture: "Chụp vùng nhanh"
         case .scrollingCapture: "Chụp cuộn trang"
+        case .recordScreen: "Quay màn hình"
         }
     }
 
@@ -93,6 +96,7 @@ public enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .captureText: Self.optionCommand(21, "4")
         case .quickCapture: Self.optionCommand(23, "5")
         case .scrollingCapture: Self.optionCommand(22, "6")
+        case .recordScreen: Self.optionCommand(26, "7")
         }
     }
 

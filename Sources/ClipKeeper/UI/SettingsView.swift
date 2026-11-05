@@ -15,6 +15,7 @@ enum SettingsTabs {
             item("Chung", symbol: "gearshape", GeneralSettings(model: model, prefs: prefs)),
             item("Phím tắt", symbol: "keyboard", ShortcutSettings(model: model, prefs: prefs)),
             item("Chụp màn hình", symbol: "camera.viewfinder", ScreenshotSettings(prefs: prefs)),
+            item("Quay màn hình", symbol: "record.circle", RecordingSettings(prefs: prefs)),
             item("Riêng tư", symbol: "hand.raised", PrivacySettings(model: model, prefs: prefs)),
             item("Quyền", symbol: "lock.shield", PermissionSettings()),
         ]
@@ -311,6 +312,8 @@ private struct AppLabel: View {
 private struct PermissionSettings: View {
     @State private var trusted = PasteService.isTrusted
     @State private var canRecordScreen = ScreenCapturer.hasPermission
+    @State private var canUseMicrophone = MediaPermissions.isAuthorized(.microphone)
+    @State private var canUseCamera = MediaPermissions.isAuthorized(.camera)
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -361,10 +364,48 @@ private struct PermissionSettings: View {
             } footer: {
                 Text("System Settings → Privacy & Security → Screen & System Audio Recording → bật ClipKeeper. Có thể cần mở lại app sau khi cấp.")
             }
+            mediaSection(
+                .microphone, title: "Micro", granted: canUseMicrophone,
+                grantedText: "Đã cấp. ClipKeeper có thể thu tiếng mic khi quay màn hình.",
+                deniedText: "Chưa cấp. Không có quyền này, video quay không có tiếng mic.",
+                footer: "System Settings → Privacy & Security → Microphone → bật ClipKeeper.")
+            mediaSection(
+                .camera, title: "Camera", granted: canUseCamera,
+                grantedText: "Đã cấp. ClipKeeper có thể hiện khung camera khi quay màn hình.",
+                deniedText: "Chưa cấp. Không có quyền này, ClipKeeper không hiện được khung camera.",
+                footer: "System Settings → Privacy & Security → Camera → bật ClipKeeper.")
         }
         .formStyle(.grouped)
         .onReceive(timer) { _ in trusted = PasteService.isTrusted
             canRecordScreen = ScreenCapturer.hasPermission
+            canUseMicrophone = MediaPermissions.isAuthorized(.microphone)
+            canUseCamera = MediaPermissions.isAuthorized(.camera)
+        }
+    }
+    private func mediaSection(
+        _ kind: MediaPermissions.Kind, title: String, granted: Bool,
+        grantedText: String, deniedText: String, footer: String
+    ) -> some View {
+        Section {
+            HStack(spacing: 12) {
+                Image(systemName: granted ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(granted ? .green : .orange)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    Text(granted ? grantedText : deniedText)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if !granted {
+                HStack {
+                    Button("Yêu cầu quyền") { Task { _ = await MediaPermissions.request(kind) } }
+                    Button("Mở System Settings") { MediaPermissions.openSettings(kind) }
+                }
+            }
+        } footer: {
+            Text(footer)
         }
     }
 }

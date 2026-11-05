@@ -21,12 +21,20 @@ final class Preferences {
         static let annotationTool = "annotationTool"
         static let annotationColorIndex = "annotationColorIndex"
         static let annotationWidth = "annotationWidth"
+        static let recordingFolder = "recordingFolder"
+        static let recordingFormat = "recordingFormat"
+        static let recordingFPS = "recordingFPS"
+        static let recordsSystemAudio = "recordsSystemAudio"
+        static let recordsMicrophone = "recordsMicrophone"
+        static let showsCamera = "showsCamera"
     }
 
     static let historyLimitOptions = [200, 500, 1_000, 2_000, 5_000]
     /// 0 = không bao giờ tự xoá theo thời gian.
     static let autoDeleteOptions = [0, 7, 30, 90]
     static let defaultScreenshotFolder = "~/Pictures/ClipKeeper"
+    static let defaultRecordingFolder = "~/Movies/ClipKeeper"
+    static let recordingFPSOptions = [30, 60]
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -39,6 +47,13 @@ final class Preferences {
     var openOnAppTab: Bool { didSet { defaults.set(openOnAppTab, forKey: Key.openOnAppTab) } }
     /// Thư mục lưu ảnh chụp (có thể chứa `~`, dùng `screenshotFolderURL` để lấy đường dẫn thật).
     var screenshotFolder: String { didSet { defaults.set(screenshotFolder, forKey: Key.screenshotFolder) } }
+    /// Thư mục lưu video quay màn hình (có thể chứa `~`, dùng `recordingFolderURL`).
+    var recordingFolder: String { didSet { defaults.set(recordingFolder, forKey: Key.recordingFolder) } }
+    var recordingFormat: VideoFormat { didSet { defaults.set(recordingFormat.rawValue, forKey: Key.recordingFormat) } }
+    var recordingFPS: Int { didSet { defaults.set(recordingFPS, forKey: Key.recordingFPS) } }
+    var recordsSystemAudio: Bool { didSet { defaults.set(recordsSystemAudio, forKey: Key.recordsSystemAudio) } }
+    var recordsMicrophone: Bool { didSet { defaults.set(recordsMicrophone, forKey: Key.recordsMicrophone) } }
+    var showsCamera: Bool { didSet { defaults.set(showsCamera, forKey: Key.showsCamera) } }
     var watermark: WatermarkSettings {
         didSet { defaults.set(try? JSONEncoder().encode(watermark), forKey: Key.watermark) }
     }
@@ -67,6 +82,13 @@ final class Preferences {
         autoDeleteDays = defaults.integer(forKey: Key.autoDeleteDays)
         openOnAppTab = defaults.bool(forKey: Key.openOnAppTab)
         screenshotFolder = defaults.string(forKey: Key.screenshotFolder) ?? Self.defaultScreenshotFolder
+        recordingFolder = defaults.string(forKey: Key.recordingFolder) ?? Self.defaultRecordingFolder
+        recordingFormat = defaults.string(forKey: Key.recordingFormat).flatMap(VideoFormat.init) ?? .mp4
+        let fps = defaults.integer(forKey: Key.recordingFPS)
+        recordingFPS = Self.recordingFPSOptions.contains(fps) ? fps : 30
+        recordsSystemAudio = defaults.object(forKey: Key.recordsSystemAudio) as? Bool ?? true
+        recordsMicrophone = defaults.bool(forKey: Key.recordsMicrophone)
+        showsCamera = defaults.bool(forKey: Key.showsCamera)
         watermark = defaults.data(forKey: Key.watermark)
             .flatMap { try? JSONDecoder().decode(WatermarkSettings.self, from: $0) } ?? WatermarkSettings()
         annotationTool = defaults.string(forKey: Key.annotationTool).flatMap(AnnotationTool.init) ?? .arrow
@@ -88,6 +110,10 @@ final class Preferences {
 
     var screenshotFolderURL: URL {
         URL(fileURLWithPath: (screenshotFolder as NSString).expandingTildeInPath, isDirectory: true)
+    }
+
+    var recordingFolderURL: URL {
+        URL(fileURLWithPath: (recordingFolder as NSString).expandingTildeInPath, isDirectory: true)
     }
 
     func combo(for action: HotkeyAction) -> HotkeyCombo {

@@ -110,7 +110,8 @@ final class AppModel {
         case .toggleStack: toggleStack()
         case .pasteNext: pasteNextInStack()
         case .splitCopy: splitCopy()
-        case .captureScreen, .captureRegion, .captureWindow, .captureText, .quickCapture, .scrollingCapture:
+        case .captureScreen, .captureRegion, .captureWindow, .captureText, .quickCapture, .scrollingCapture,
+             .recordScreen:
             performCapture(action)
         }
     }
