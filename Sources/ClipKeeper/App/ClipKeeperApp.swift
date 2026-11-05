@@ -28,6 +28,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppModel.shared.start()
         }
     }
+
+    /// Còn video chưa lưu / đang quay thì hỏi trước khi thoát (`RecordingQuitGuard`).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            RecordingQuitGuard.reply(capture: AppModel.shared.captureCoordinator)
+        }
+    }
 }
 
 struct MenuBarContent: View {

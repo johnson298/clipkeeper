@@ -69,6 +69,30 @@ final class RecordingCoordinator {
     /// Từ lúc mở thanh chuẩn bị tới khi chốt file / huỷ.
     var isActive: Bool { phase != .idle }
 
+    /// Đã bắt đầu ghi (khởi động / đang quay / đang chốt): thoát app lúc này sẽ mất bản quay. Chuẩn bị và đếm
+    /// ngược chưa ghi gì.
+    var isCapturing: Bool { phase == .starting || phase == .recording || phase == .finishing }
+
+    /// Thoát app: kết thúc phiên ngay và bỏ bản quay đang ghi như "Huỷ bản quay" (dừng luồng, huỷ writer, xoá
+    /// file), chờ tới khi xong. Đổi `sessionID` trước nên task chốt/khởi động đang chạy không mở cửa sổ xem lại
+    /// hay báo lỗi.
+    func shutDown() async {
+        switch phase {
+        case .idle:
+            return
+        case .setup:
+            cancelSetup()
+        case .countdown, .starting, .recording, .finishing:
+            let recorder = recorder
+            let session = sessionTask
+            sessionID += 1
+            session?.cancel()
+            endSession()
+            await recorder?.cancel()
+            await session?.value // `start()` bị huỷ giữa chừng tự dọn luồng + file
+        }
+    }
+
     /// ⌥⌘7: chưa hoạt động → mở thanh chuẩn bị; đang chuẩn bị / đếm ngược → huỷ; đang quay → dừng.
     func toggle() {
         switch phase {

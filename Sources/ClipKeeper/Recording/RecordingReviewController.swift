@@ -30,6 +30,28 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
     /// Đã lưu xong hoặc đã chọn "Bỏ": đóng không hỏi và xoá bản thô.
     private var isFinished = false
 
+    // MARK: - Thoát app
+
+    /// Số cửa sổ xem lại còn video chưa lưu (kể cả đang xuất dở).
+    static var unsavedCount: Int { openControllers.filter { !$0.isFinished }.count }
+
+    /// Thoát app: như chọn "Bỏ" ở mọi cửa sổ chưa lưu — huỷ lần xuất đang chạy và chờ nó dừng (bộ xuất tự xoá
+    /// file tạm), rồi đóng cửa sổ và xoá bản thô.
+    static func discardAll() async {
+        for controller in openControllers where !controller.isFinished {
+            await controller.discardForTermination()
+        }
+    }
+
+    private func discardForTermination() async {
+        if let exportTask {
+            exportTask.cancel()
+            await exportTask.value
+        }
+        if let window, let sheet = window.attachedSheet { window.endSheet(sheet) }
+        finishAndClose()
+    }
+
     // MARK: - Mở
 
     /// Đọc thời lượng / kích thước bản thô rồi mở cửa sổ; đọc lỗi thì toast (bản thô giữ lại để dọn sau).

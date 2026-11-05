@@ -32,6 +32,18 @@ final class CaptureCoordinator {
         return recording.isActive
     }
 
+    /// Đang ghi một bản quay (không tính bước chuẩn bị / đếm ngược) — thoát app lúc này sẽ mất nó.
+    var isRecordingCapturing: Bool {
+        guard #available(macOS 15, *), let recording = recordingStorage as? RecordingCoordinator else { return false }
+        return recording.isCapturing
+    }
+
+    /// Thoát app: dừng phiên quay (nếu có) và bỏ bản đang ghi, chờ tới khi luồng + file được dọn.
+    func shutDownRecording() async {
+        guard #available(macOS 15, *), let recording = recordingStorage as? RecordingCoordinator else { return }
+        await recording.shutDown()
+    }
+
     func run(_ action: HotkeyAction) {
         if action == .recordScreen { return runRecording() }
         guard !isBusy, ensureScreenPermission() else { return }
