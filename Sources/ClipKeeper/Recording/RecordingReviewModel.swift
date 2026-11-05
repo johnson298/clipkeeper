@@ -108,16 +108,25 @@ final class RecordingReviewModel {
     func splitAtPlayhead() {
         let time = playheadSource
         guard let index = edit.segmentIndex(at: time) else { return }
-        apply { $0.split(at: time) }
+        var didSplit = false
+        apply { didSplit = $0.split(at: time) }
         // Chia đoạn đứng trước đoạn đang chọn thì chỉ số của đoạn đang chọn tăng 1.
-        if let selected = selectedSegment, selected > index { selectedSegment = selected + 1 }
+        if didSplit, let selected = selectedSegment, selected > index { selectedSegment = selected + 1 }
     }
 
-    /// Xoá đoạn; đoạn đã xoá thì khôi phục.
+    /// Nút Xoá đoạn / Khôi phục đoạn: đảo trạng thái xoá của đoạn đích.
     func toggleRemoveTarget() {
         guard let index = targetSegment else { return }
         let isRemoved = !edit.segments[index].isRemoved
         apply { $0.setRemoved(isRemoved, segmentAt: index) }
+    }
+
+    /// Phím ⌫: đoạn đang chọn thì đảo trạng thái xoá; đoạn dưới đầu phát thì chỉ xoá (không bao giờ khôi phục) —
+    /// trong lúc chờ dựng lại, đầu phát vẫn nằm trong đoạn vừa xoá nên đảo sẽ khôi phục nhầm.
+    func deleteTarget() {
+        if selectedSegment != nil { return toggleRemoveTarget() }
+        guard let index = targetSegment else { return }
+        apply { $0.setRemoved(true, segmentAt: index) }
     }
 
     func setTargetSpeed(_ speed: PlaybackSpeed) {
@@ -210,8 +219,6 @@ final class RecordingReviewModel {
         let target = edit
         // Hoàn tác về đúng bản đang phát: không cần dựng lại.
         if target == previewEdit, player.currentItem != nil, previewError == nil { return }
-        let source = playheadSource
-        let wasPlaying = player.rate != 0
         guard !target.isEmpty else {
             pause()
             player.replaceCurrentItem(with: nil)
@@ -224,6 +231,9 @@ final class RecordingReviewModel {
             let preview = try await VideoExporter.makePreview(asset: asset, edit: target)
             // Bản sửa đã đổi tiếp trong lúc dựng → lần dựng sau sẽ thay.
             guard !Task.isCancelled, target == edit else { return }
+            // Đọc sau khi dựng xong: tua / Space trong lúc dựng không bị ghi đè.
+            let source = playheadSource
+            let wasPlaying = player.rate != 0
             let item = AVPlayerItem(asset: preview.composition)
             item.audioTimePitchAlgorithm = .spectral
             player.replaceCurrentItem(with: item)

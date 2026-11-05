@@ -160,9 +160,10 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
             if event.keyCode == UInt16(kVK_Space) {
                 model.togglePlay()
             } else if event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete) {
-                model.toggleRemoveTarget()
+                // Giữ phím (lặp) không xoá/chia thêm.
+                if !event.isARepeat { model.deleteTarget() }
             } else if key == "s" {
-                model.splitAtPlayhead()
+                if !event.isARepeat { model.splitAtPlayhead() }
             } else {
                 return false
             }
@@ -208,9 +209,16 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// Đóng sheet tiến độ rồi xử lý kết quả ở vòng run loop sau, khi sheet đã gỡ khỏi cửa sổ.
     private func exportFinished(_ result: Result<Void, Error>, url: URL) {
         exportTask = nil
         model.isExporting = false
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.handleExportResult(result, url: url) }
+        }
+    }
+
+    private func handleExportResult(_ result: Result<Void, Error>, url: URL) {
         switch result {
         case .success:
             Self.logger.info("Đã lưu video: \(url.path, privacy: .public)")
