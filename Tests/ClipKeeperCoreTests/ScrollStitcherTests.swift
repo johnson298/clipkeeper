@@ -237,6 +237,57 @@ struct ScrollStitcherTests {
         #expect(s.add(noisyFrame(y: 50, thumb: 17..<57)) == .noMatch)
     }
 
+    static let sidebarWidth = 20
+
+    /// Khung trang tại `y` có cột menu cố định `sidebarWidth` px bên trái (không cuộn theo trang):
+    /// 150 hàng đầu là các mục menu (mỗi hàng một màu riêng theo hàng **khung**), phần dưới trống.
+    private func sidebarFrame(y: Int) -> CGImage {
+        let w = Self.width
+        var bytes = [UInt8](repeating: 255, count: w * Self.frameHeight * 4)
+        for row in 0..<Self.frameHeight {
+            let page = Self.color(y + row)
+            let menu: (UInt8, UInt8, UInt8) = row < 150 ? (UInt8(200 - row), 50, UInt8(row)) : (240, 240, 240)
+            for x in 0..<w {
+                let c = x < Self.sidebarWidth ? menu : page
+                let o = (row * w + x) * 4
+                bytes[o] = c.0; bytes[o + 1] = c.1; bytes[o + 2] = c.2
+            }
+        }
+        let provider = CGDataProvider(data: Data(bytes) as CFData)!
+        return CGImage(width: w, height: Self.frameHeight, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    }
+
+    /// Màu một pixel (x, row) của ảnh.
+    private func pixel(_ image: CGImage, x: Int, row: Int) -> [UInt8] {
+        let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                            bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let data = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        let o = row * ctx.bytesPerRow + x * 4
+        return [data[o], data[o + 1], data[o + 2]]
+    }
+
+    @Test func fixedSidebarInsideSelectionStillStitches() throws {
+        // Trang web có cột menu đứng yên bên trái nằm trong vùng chọn: chỉ phần nội dung cuộn.
+        var s = ScrollStitcher()
+        _ = s.add(sidebarFrame(y: 0))
+        try #require(s.add(sidebarFrame(y: 50)) == .appended(rows: 50))
+        try #require(s.add(sidebarFrame(y: 100)) == .appended(rows: 50))
+        let img = try #require(s.makeImage())
+        try #require(img.height == 300)
+        for row in 0..<300 { #expect(pixel(img, x: 60, row: row) == expected(row), "hàng \(row)") }
+    }
+
+    @Test func fixedSidebarUnchangedFrameIsUnchanged() {
+        var s = ScrollStitcher()
+        _ = s.add(sidebarFrame(y: 0))
+        #expect(s.add(sidebarFrame(y: 0)) == .unchanged)
+    }
+
     @Test func tolerantMatchPrefersBestAlignmentOverSmallestOffset() {
         // Trang thưa: mỗi 40 hàng có một "dòng chữ" 12 hàng, còn lại trống; lệch sai (dy nhỏ) cũng "gần khớp"
         // trên phần trống. Phải chọn lệch thật (dy = 30).

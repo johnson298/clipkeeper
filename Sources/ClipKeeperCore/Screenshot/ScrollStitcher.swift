@@ -6,6 +6,8 @@ import Foundation
 /// rồi nối dải hàng mới vào sau phần thân. Ảnh chỉ được dựng một lần ở `makeImage()`.
 /// So khớp chịu sai: caret nhấp nháy, hover dưới con trỏ đứng yên… làm vài hàng chồng khác nhau,
 /// nên chỉ cần ≥ `matchRatio` số hàng chồng khớp; thanh cuộn overlay ở mép phải bị loại khỏi phép băm.
+/// Chỉ cột **đổi** giữa hai khung mới được băm: cột menu/sidebar đứng yên (trang web, app có cột bên) và lề trống
+/// không cuộn theo trang, nếu băm cả hàng thì mọi hàng lệch nhau và không khung nào khớp.
 public struct ScrollStitcher {
     public enum AddResult: Equatable, Sendable {
         case first, appended(rows: Int), unchanged, noMatch, reachedLimit
@@ -28,7 +30,8 @@ public struct ScrollStitcher {
     /// Footer lấy từ khung cuối.
     private var footer = [UInt8]()
     private var footerRows = 0
-    private var previousHashes = [UInt64]()
+    /// Pixel khung trước (đã chuẩn hoá) — so với khung sau để biết cột nào cuộn.
+    private var previousPixels = [UInt8]()
     private var isFull = false
 
     /// `ignoredTrailingColumns`: số cột pixel ở mép phải bỏ khỏi phép băm hàng (thanh cuộn overlay chạy theo trang).
@@ -44,17 +47,20 @@ public struct ScrollStitcher {
     public mutating func add(_ frame: CGImage) -> AddResult {
         if isFull { return .reachedLimit }
         guard let pixels = Self.normalizedPixels(frame) else { return .noMatch }
-        if previousHashes.isEmpty { return addFirst(frame, pixels) }
+        if previousPixels.isEmpty { return addFirst(frame, pixels) }
         guard frame.width == width, frame.height == frameHeight else { return .noMatch }
 
-        let hashes = rowHashes(pixels)
+        // Không cột nào đổi → mọi hàng băm rỗng, bằng nhau → `.unchanged`.
+        let columns = movingColumns(previous: previousPixels, next: pixels)
+        let previousHashes = Self.rowHashes(previousPixels, width: width, height: frameHeight, columns: columns)
+        let hashes = Self.rowHashes(pixels, width: width, height: frameHeight, columns: columns)
         switch Self.analyze(previous: previousHashes, next: hashes, minOverlap: minOverlap) {
         case .unchanged:
             return .unchanged
         case .noMatch:
             return .noMatch
         case let .scrolled(dy, newFooter):
-            return append(pixels, hashes: hashes, dy: dy, footerRows: newFooter)
+            return append(pixels, dy: dy, footerRows: newFooter)
         }
     }
 
@@ -82,11 +88,11 @@ public struct ScrollStitcher {
         bodyRows = frameHeight
         footer = []
         footerRows = 0
-        previousHashes = rowHashes(pixels)
+        previousPixels = pixels
         return .first
     }
 
-    private mutating func append(_ pixels: [UInt8], hashes: [UInt64], dy: Int, footerRows newFooter: Int) -> AddResult {
+    private mutating func append(_ pixels: [UInt8], dy: Int, footerRows newFooter: Int) -> AddResult {
         let rowBytes = width * Self.bytesPerPixel
         // Tổng chiều cao hiện tại không đổi khi footer co/giãn, nên chỗ trống tính trước khi sửa thân.
         let room = maxHeight - height
@@ -112,7 +118,7 @@ public struct ScrollStitcher {
         bodyRows += rows
         footer = Array(pixels[(stripEnd * rowBytes)...])
         footerRows = newFooter
-        previousHashes = hashes
+        previousPixels = pixels
         if rows < dy {
             isFull = true
             return .reachedLimit
@@ -203,25 +209,47 @@ public struct ScrollStitcher {
 
     // MARK: - Băm hàng
 
-    /// Băm FNV-1a 64-bit từng hàng, trên byte RGBA đã chuẩn hoá.
+    /// Băm FNV-1a 64-bit từng hàng, trên byte RGBA đã chuẩn hoá (mọi cột).
     static func rowHashes(_ image: CGImage) -> [UInt64] {
         guard let pixels = normalizedPixels(image) else { return [] }
-        return rowHashes(pixels, width: image.width, height: image.height)
+        return rowHashes(pixels, width: image.width, height: image.height, columns: [0..<image.width])
     }
 
-    /// Băm từng hàng của khung đang ghép, bỏ `ignoredTrailingColumns` cột phải (tối đa nửa chiều rộng).
-    private func rowHashes(_ pixels: [UInt8]) -> [UInt64] {
-        let hashed = width - min(ignoredTrailingColumns, width / 2)
-        return Self.rowHashes(pixels, width: width, height: frameHeight, hashedColumns: hashed)
+    /// Các dải cột khác nhau giữa hai khung (đã bỏ `ignoredTrailingColumns` cột phải, tối đa nửa chiều rộng).
+    private func movingColumns(previous: [UInt8], next: [UInt8]) -> [Range<Int>] {
+        let checked = width - min(ignoredTrailingColumns, width / 2)
+        let rowBytes = width * Self.bytesPerPixel
+        var moving = [Bool](repeating: false, count: checked)
+        var remaining = checked
+        for y in 0..<frameHeight where remaining > 0 {
+            for x in 0..<checked where !moving[x] {
+                let o = y * rowBytes + x * Self.bytesPerPixel
+                if previous[o] != next[o] || previous[o + 1] != next[o + 1]
+                    || previous[o + 2] != next[o + 2] || previous[o + 3] != next[o + 3] {
+                    moving[x] = true
+                    remaining -= 1
+                }
+            }
+        }
+        var ranges = [Range<Int>]()
+        var start: Int?
+        for x in 0...checked {
+            let isMoving = x < checked && moving[x]
+            if isMoving, start == nil { start = x }
+            if !isMoving, let s = start { ranges.append(s..<x); start = nil }
+        }
+        return ranges
     }
 
-    private static func rowHashes(_ pixels: [UInt8], width: Int, height: Int, hashedColumns: Int? = nil) -> [UInt64] {
+    private static func rowHashes(_ pixels: [UInt8], width: Int, height: Int, columns: [Range<Int>]) -> [UInt64] {
         let rowBytes = width * bytesPerPixel
-        let hashedBytes = (hashedColumns ?? width) * bytesPerPixel
         return (0..<height).map { y in
             var hash: UInt64 = 0xcbf29ce484222325
-            for i in (y * rowBytes)..<(y * rowBytes + hashedBytes) {
-                hash = (hash ^ UInt64(pixels[i])) &* 0x100000001b3
+            for range in columns {
+                let start = y * rowBytes + range.lowerBound * bytesPerPixel
+                for i in start..<(start + range.count * bytesPerPixel) {
+                    hash = (hash ^ UInt64(pixels[i])) &* 0x100000001b3
+                }
             }
             return hash
         }
