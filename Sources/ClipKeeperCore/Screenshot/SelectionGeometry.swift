@@ -83,7 +83,8 @@ public enum SelectionGeometry {
         CGRect(x: min(p.x, q.x), y: min(p.y, q.y), width: abs(p.x - q.x), height: abs(p.y - q.y))
     }
 
-    private static func position(of handle: SelectionHandle, in r: CGRect) -> CGPoint {
+    /// Tâm của tay nắm `handle` trên `r`.
+    public static func position(of handle: SelectionHandle, in r: CGRect) -> CGPoint {
         switch handle {
         case .topLeft: CGPoint(x: r.minX, y: r.minY)
         case .top: CGPoint(x: r.midX, y: r.minY)

@@ -14,8 +14,8 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
     /// Giữ mạnh các cửa sổ đang mở; bỏ khi đóng.
     private static var openControllers: Set<RecordingReviewController> = []
     private static let logger = Logger(subsystem: "com.clipkeeper", category: "recording-review")
-    /// Chiều cao ước lượng của thanh công cụ + thanh tua + thanh dưới (pt).
-    private static let chromeHeight: CGFloat = 140
+    /// Chiều cao ước lượng của thanh công cụ + thanh thời gian + thanh dưới (pt).
+    private static let chromeHeight: CGFloat = 170
     private static let minimumContentSize = NSSize(width: 760, height: 460)
     /// Phần màn hình tối đa cửa sổ được chiếm.
     private static let screenFraction: CGFloat = 0.85
@@ -138,7 +138,7 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
         keyMonitor = nil
     }
 
-    /// Space phát/dừng · S chia · ⌫ xoá đoạn · ⌘Z / ⇧⌘Z hoàn tác/làm lại · ⌘S lưu · ⌘W đóng.
+    /// Space phát/dừng · S chia · ⌫ xoá đoạn · Esc thoát crop / bỏ chọn · ⌘Z / ⇧⌘Z hoàn tác/làm lại · ⌘S lưu · ⌘W đóng.
     /// Chỉ xử lý phím của chính cửa sổ này, khi không có sheet và không ô nhập chữ nào đang gõ.
     private func handle(_ event: NSEvent) -> Bool {
         guard let window, event.window === window, window.attachedSheet == nil, !model.isExporting,
@@ -164,6 +164,8 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
                 if !event.isARepeat { model.deleteTarget() }
             } else if key == "s" {
                 if !event.isARepeat { model.splitAtPlayhead() }
+            } else if event.keyCode == UInt16(kVK_Escape), model.isCropping || model.selectedSegment != nil {
+                if model.isCropping { model.isCropping = false } else { model.selectedSegment = nil }
             } else {
                 return false
             }
@@ -281,6 +283,8 @@ final class RecordingReviewController: NSWindowController, NSWindowDelegate {
         exportTask?.cancel()
         removeKeyMonitor()
         model.teardown()
+        // Gỡ cây SwiftUI: huỷ các task của nó (sinh ảnh thu nhỏ của thanh thời gian).
+        window?.contentView = nil
         if isFinished { deleteRawFile() }
         Self.openControllers.remove(self)
     }

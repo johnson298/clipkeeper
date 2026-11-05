@@ -2,7 +2,7 @@ import AVKit
 import ClipKeeperCore
 import SwiftUI
 
-/// Nội dung cửa sổ "Xem lại video": thanh công cụ · khung xem · thanh tua (tạm, Task 9 thay bằng dải thời gian)
+/// Nội dung cửa sổ "Xem lại video": thanh công cụ · khung xem (+ lớp crop) · thanh thời gian
 /// · thanh dưới (thời lượng, định dạng, Lưu). Phím tắt do `RecordingReviewController` xử lý.
 struct RecordingReviewView: View {
     @Bindable var model: RecordingReviewModel
@@ -13,12 +13,14 @@ struct RecordingReviewView: View {
             Divider()
             ZStack {
                 Color.black
-                PlayerSurface(player: model.player)
+                PlayerSurface(player: model.player, edit: model.edit, isCropping: model.isCropping) { pixel in
+                    model.apply { $0.setCrop(pixel) }
+                }
                 previewMessage
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            ReviewScrubber(model: model)
+            ReviewTimelineBar(model: model)
             Divider()
             ReviewBottomBar(model: model)
         }
@@ -47,20 +49,35 @@ struct RecordingReviewView: View {
     }
 }
 
-/// `AVPlayerView` không có điều khiển riêng — điều khiển nằm ở thanh công cụ.
+/// `AVPlayerView` không có điều khiển riêng — điều khiển nằm ở thanh công cụ. Lớp crop nằm trong
+/// `contentOverlayView`, căn theo vùng hình thật.
 private struct PlayerSurface: NSViewRepresentable {
     let player: AVPlayer
+    let edit: RecordingEdit
+    let isCropping: Bool
+    let onCommitCrop: (CGRect) -> Void
+
+    final class Coordinator {
+        let overlay = VideoCropOverlay()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.controlsStyle = .none
         view.videoGravity = .resizeAspect
         view.player = player
+        context.coordinator.overlay.attach(to: view)
         return view
     }
 
     func updateNSView(_ view: AVPlayerView, context: Context) {
         if view.player !== player { view.player = player }
+        let overlay = context.coordinator.overlay
+        overlay.edit = edit
+        overlay.isCropping = isCropping
+        overlay.onCommit = onCommitCrop
     }
 }
 
@@ -146,31 +163,27 @@ private struct RecordingReviewToolbar: View {
     }
 }
 
-// MARK: - Thanh tua (tạm cho Task 8)
+// MARK: - Thanh thời gian
 
-private struct ReviewScrubber: View {
+/// Vị trí phát / thời lượng bản xem trước ở hai bên thanh thời gian (trục bản thô).
+private struct ReviewTimelineBar: View {
     let model: RecordingReviewModel
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(RecordingHUDModel.format(model.playheadOutput))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-            Slider(value: playhead, in: 0...max(model.previewDuration, 0.01)) { editing in
-                model.setScrubbing(editing)
-            }
-            .disabled(model.previewDuration <= 0)
+                .help("Vị trí phát trên video đã sửa")
+            RecordingTimelineView(model: model)
             Text(RecordingHUDModel.format(model.previewDuration))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+                .help("Thời lượng video đã sửa")
         }
         .font(.callout)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-    }
-
-    private var playhead: Binding<Double> {
-        Binding(get: { model.playheadOutput }, set: { model.seek(toOutput: $0) })
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
     }
 }
 
