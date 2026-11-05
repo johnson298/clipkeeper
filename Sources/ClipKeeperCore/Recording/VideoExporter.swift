@@ -1,0 +1,385 @@
+import AVFoundation
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Lỗi khi dựng bản xem trước hoặc xuất bản quay đã sửa.
+public enum VideoExportError: LocalizedError, Equatable {
+    case nothingToExport, noVideoTrack, cannotCreateSession, failed(String), cancelled
+
+    public var errorDescription: String? {
+        switch self {
+        case .nothingToExport: "Không còn đoạn nào để xuất."
+        case .noVideoTrack: "Bản quay không có hình."
+        case .cannotCreateSession: "Không thể khởi tạo phiên xuất video."
+        case .failed(let reason): "Xuất video thất bại: \(reason)"
+        case .cancelled: "Đã huỷ xuất video."
+        }
+    }
+}
+
+/// Bản dựng đã áp dụng cắt/tốc độ/crop, dùng cho phát thử và xuất.
+public struct VideoPreview: @unchecked Sendable {
+    public let composition: AVComposition
+    /// nil khi không crop.
+    public let videoComposition: AVVideoComposition?
+}
+
+/// Áp dụng `RecordingEdit` lên bản quay và xuất ra MP4/MOV/GIF.
+public enum VideoExporter {
+    private static let timescale: CMTimeScale = 600
+    private static let fallbackFrameRate: Float = 30
+    private static let maximumFrameRate: Float = 60
+    private static let progressInterval: UInt64 = 100_000_000
+
+    // MARK: - Preview
+
+    /// Ghép các `pieces` của `edit` (insertTimeRange + scaleTimeRange) cho video và MỌI track âm thanh nguồn; crop qua videoComposition.
+    public static func makePreview(asset: AVAsset, edit: RecordingEdit) async throws -> VideoPreview {
+        guard !edit.isEmpty else { throw VideoExportError.nothingToExport }
+        guard let sourceVideo = try await asset.loadTracks(withMediaType: .video).first else {
+            throw VideoExportError.noVideoTrack
+        }
+        let sourceAudio = try await asset.loadTracks(withMediaType: .audio)
+
+        let composition = AVMutableComposition()
+        guard let video = composition.addMutableTrack(withMediaType: .video,
+                                                      preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw VideoExportError.cannotCreateSession
+        }
+        let transform = try await sourceVideo.load(.preferredTransform)
+        video.preferredTransform = transform
+
+        var pairs: [(source: AVAssetTrack, target: AVMutableCompositionTrack)] = [(sourceVideo, video)]
+        for track in sourceAudio {
+            guard let target = composition.addMutableTrack(withMediaType: .audio,
+                                                           preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                throw VideoExportError.cannotCreateSession
+            }
+            pairs.append((track, target))
+        }
+
+        var sourceRanges: [CMTimeRange] = []
+        for pair in pairs {
+            sourceRanges.append(try await pair.source.load(.timeRange))
+        }
+
+        var cursor = CMTime.zero
+        for piece in edit.pieces {
+            let range = CMTimeRange(start: time(piece.sourceStart), end: time(piece.sourceEnd))
+            for (pair, available) in zip(pairs, sourceRanges) {
+                try insert(range, of: pair.source, available: available, into: pair.target,
+                           at: cursor, speed: piece.speed.rawValue)
+            }
+            cursor = cursor + scaled(range.duration, speed: piece.speed.rawValue)
+        }
+
+        let videoComposition = try await makeVideoComposition(
+            for: edit, track: video, transform: transform, duration: composition.duration,
+            frameRate: sourceVideo.load(.nominalFrameRate))
+        return VideoPreview(composition: composition, videoComposition: videoComposition)
+    }
+
+    /// Chèn phần giao của `range` với vùng có dữ liệu của track nguồn, rồi đổi tốc độ phần vừa chèn.
+    private static func insert(_ range: CMTimeRange, of source: AVAssetTrack, available: CMTimeRange,
+                               into target: AVMutableCompositionTrack, at cursor: CMTime, speed: Double) throws {
+        let clipped = range.intersection(available)
+        guard !clipped.isEmpty, clipped.duration > .zero else { return }
+        let lead = scaled(clipped.start - range.start, speed: speed)
+        let insertAt = cursor + lead
+        try target.insertTimeRange(clipped, of: source, at: insertAt)
+        guard speed != 1 else { return }
+        target.scaleTimeRange(CMTimeRange(start: insertAt, duration: clipped.duration),
+                              toDuration: scaled(clipped.duration, speed: speed))
+    }
+
+    private static func makeVideoComposition(for edit: RecordingEdit, track: AVCompositionTrack,
+                                             transform: CGAffineTransform, duration: CMTime,
+                                             frameRate: Float) -> AVVideoComposition? {
+        guard let crop = edit.crop else { return nil }
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+        // Toạ độ của video composition có gốc trên-trái, trùng với `crop`.
+        layer.setTransform(transform.concatenating(CGAffineTransform(translationX: -crop.minX, y: -crop.minY)),
+                           at: .zero)
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+        instruction.layerInstructions = [layer]
+
+        let fastest = edit.pieces.map(\.speed.rawValue).max() ?? 1
+        let source = frameRate > 0 ? frameRate : fallbackFrameRate
+        let rate = min(maximumFrameRate, max(1, (source * Float(fastest)).rounded()))
+
+        let composition = AVMutableVideoComposition()
+        composition.renderSize = crop.size
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(rate))
+        composition.instructions = [instruction]
+        return composition
+    }
+
+    private static func time(_ seconds: Double) -> CMTime {
+        CMTime(seconds: seconds, preferredTimescale: timescale)
+    }
+
+    private static func scaled(_ duration: CMTime, speed: Double) -> CMTime {
+        speed == 1 ? duration : CMTimeMultiplyByFloat64(duration, multiplier: 1 / speed)
+    }
+
+    // MARK: - Xuất
+
+    /// Xuất ra `url` theo `format`; `progress` 0…1 gọi từ luồng bất kỳ. Huỷ Task → ném `.cancelled` và xoá file dở.
+    public static func export(asset: AVAsset, edit: RecordingEdit, format: VideoFormat, to url: URL,
+                              progress: @escaping @Sendable (Double) -> Void) async throws {
+        let preview = try await makePreview(asset: asset, edit: edit)
+        try? FileManager.default.removeItem(at: url)
+        do {
+            try Task.checkCancellation()
+            switch format {
+            case .mp4: try await exportMovie(preview, fileType: .mp4, to: url, progress: progress)
+            case .mov: try await exportMovie(preview, fileType: .mov, to: url, progress: progress)
+            case .gif: try await exportGif(preview, duration: edit.outputDuration,
+                                           size: edit.outputSize, to: url, progress: progress)
+            }
+            progress(1)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw mapped(error)
+        }
+    }
+
+    private static func mapped(_ error: Error) -> VideoExportError {
+        if let error = error as? VideoExportError { return error }
+        if error is CancellationError { return .cancelled }
+        return .failed(error.localizedDescription)
+    }
+
+    // MARK: MP4 / MOV
+
+    /// Giữ phiên xuất để đọc tiến độ / huỷ từ luồng khác (AVAssetExportSession tự an toàn luồng cho các thao tác này).
+    private final class SessionBox: @unchecked Sendable {
+        let session: AVAssetExportSession
+        init(_ session: AVAssetExportSession) { self.session = session }
+    }
+
+    private static func exportMovie(_ preview: VideoPreview, fileType: AVFileType, to url: URL,
+                                    progress: @escaping @Sendable (Double) -> Void) async throws {
+        let audioTracks = preview.composition.tracks(withMediaType: .audio)
+        var asset: AVAsset = preview.composition
+        var exportProgress = progress
+        var mixURL: URL?
+        defer { if let mixURL { try? FileManager.default.removeItem(at: mixURL) } }
+
+        // AVAssetExportSession giữ nguyên từng track âm thanh (đã kiểm chứng bằng test),
+        // nên trộn trước thành một track để bản xuất luôn có ≤ 1 track âm thanh.
+        if audioTracks.count > 1 {
+            let mixed = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ClipKeeper-mix-\(UUID().uuidString).caf")
+            mixURL = mixed
+            let mixer = try AudioMixdown(composition: preview.composition, tracks: audioTracks, to: mixed) {
+                progress($0 * mixdownShare)
+            }
+            try await mixer.run()
+            asset = try await replacingAudio(of: preview.composition, with: mixed)
+            exportProgress = { progress(mixdownShare + $0 * (1 - mixdownShare)) }
+        }
+
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+            throw VideoExportError.cannotCreateSession
+        }
+        session.outputURL = url
+        session.outputFileType = fileType
+        session.audioTimePitchAlgorithm = .spectral
+        session.videoComposition = preview.videoComposition
+        try await run(SessionBox(session), progress: exportProgress)
+    }
+
+    /// Phần tiến độ dành cho bước trộn âm thanh.
+    private static let mixdownShare = 0.1
+
+    /// Bản sao của `composition` với mọi track âm thanh thay bằng một track từ file đã trộn (giữ nguyên track video).
+    private static func replacingAudio(of composition: AVComposition, with mixed: URL) async throws -> AVComposition {
+        guard let copy = composition.mutableCopy() as? AVMutableComposition else {
+            throw VideoExportError.cannotCreateSession
+        }
+        for track in copy.tracks(withMediaType: .audio) { copy.removeTrack(track) }
+        let mixedAsset = AVURLAsset(url: mixed)
+        guard let source = try await mixedAsset.loadTracks(withMediaType: .audio).first else { return copy }
+        guard let target = copy.addMutableTrack(withMediaType: .audio,
+                                                preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw VideoExportError.cannotCreateSession
+        }
+        try target.insertTimeRange(try await source.load(.timeRange), of: source, at: .zero)
+        return copy
+    }
+
+    private static func run(_ box: SessionBox, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let poller = Task {
+            while !Task.isCancelled {
+                progress(Double(box.session.progress))
+                try? await Task.sleep(nanoseconds: progressInterval)
+            }
+        }
+        defer { poller.cancel() }
+
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                box.session.exportAsynchronously { continuation.resume() }
+                // Huỷ tới trước khi phiên bắt đầu thì onCancel đã chạy sớm; huỷ lại cho chắc.
+                if Task.isCancelled { box.session.cancelExport() }
+            }
+        } onCancel: {
+            box.session.cancelExport()
+        }
+
+        switch box.session.status {
+        case .completed: return
+        case .cancelled: throw VideoExportError.cancelled
+        default:
+            if Task.isCancelled { throw VideoExportError.cancelled }
+            throw VideoExportError.failed(box.session.error?.localizedDescription ?? "không rõ nguyên nhân")
+        }
+    }
+
+    // MARK: Trộn âm thanh
+
+    /// Đọc mọi track âm thanh của composition (đã áp tốc độ, pitch `.spectral`) qua
+    /// `AVAssetReaderAudioMixOutput` và ghi thành một track LPCM duy nhất vào file CAF tạm.
+    private final class AudioMixdown: @unchecked Sendable {
+        private static let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 48_000,
+            AVNumberOfChannelsKey: 2,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+
+        private let reader: AVAssetReader
+        private let output: AVAssetReaderAudioMixOutput
+        private let writer: AVAssetWriter
+        private let input: AVAssetWriterInput
+        private let duration: Double
+        private let progress: @Sendable (Double) -> Void
+        private let queue = DispatchQueue(label: "ClipKeeper.AudioMixdown")
+        private let lock = NSLock()
+        private var isCancelled = false
+        private var isDone = false
+
+        init(composition: AVComposition, tracks: [AVAssetTrack], to url: URL,
+             progress: @escaping @Sendable (Double) -> Void) throws {
+            reader = try AVAssetReader(asset: composition)
+            output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: Self.settings)
+            output.audioTimePitchAlgorithm = .spectral
+            guard reader.canAdd(output) else { throw VideoExportError.cannotCreateSession }
+            reader.add(output)
+
+            writer = try AVAssetWriter(outputURL: url, fileType: .caf)
+            // Ghi LPCM (không nén) để tránh mã hoá AAC hai lần.
+            var layout = AudioChannelLayout()
+            layout.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo
+            var writerSettings = Self.settings
+            writerSettings[AVChannelLayoutKey] = Data(bytes: &layout, count: MemoryLayout<AudioChannelLayout>.size)
+            input = AVAssetWriterInput(mediaType: .audio, outputSettings: writerSettings)
+            input.expectsMediaDataInRealTime = false
+            guard writer.canAdd(input) else { throw VideoExportError.cannotCreateSession }
+            writer.add(input)
+
+            duration = max(composition.duration.seconds, .ulpOfOne)
+            self.progress = progress
+        }
+
+        func run() async throws {
+            guard reader.startReading() else { throw failure(reader.error) }
+            guard writer.startWriting() else { throw failure(writer.error) }
+            writer.startSession(atSourceTime: .zero)
+
+            let isSuccess = await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                    input.requestMediaDataWhenReady(on: queue) { [self] in
+                        pump(continuation)
+                    }
+                }
+            } onCancel: {
+                lock.withLock { isCancelled = true }
+            }
+
+            if lock.withLock({ isCancelled }) || Task.isCancelled {
+                reader.cancelReading()
+                writer.cancelWriting()
+                throw VideoExportError.cancelled
+            }
+            guard isSuccess else {
+                let error = reader.error ?? writer.error
+                reader.cancelReading()
+                writer.cancelWriting()
+                throw failure(error)
+            }
+            await writer.finishWriting()
+            guard writer.status == .completed else { throw failure(writer.error) }
+        }
+
+        /// Chạy trên `queue`: chép mẫu tới khi input đầy, hết dữ liệu, lỗi hoặc bị huỷ.
+        private func pump(_ continuation: CheckedContinuation<Bool, Never>) {
+            while !isDone, input.isReadyForMoreMediaData {
+                guard !lock.withLock({ isCancelled }),
+                      let buffer = output.copyNextSampleBuffer() else {
+                    finish(continuation, success: reader.status == .completed)
+                    return
+                }
+                let time = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
+                if time.isFinite { progress(min(max(time / duration, 0), 1)) }
+                guard input.append(buffer) else {
+                    finish(continuation, success: false)
+                    return
+                }
+            }
+        }
+
+        private func finish(_ continuation: CheckedContinuation<Bool, Never>, success: Bool) {
+            isDone = true
+            input.markAsFinished()
+            continuation.resume(returning: success)
+        }
+
+        private func failure(_ error: Error?) -> VideoExportError {
+            .failed(error?.localizedDescription ?? "không trộn được âm thanh")
+        }
+    }
+
+    // MARK: GIF
+
+    private static func exportGif(_ preview: VideoPreview, duration: Double, size: CGSize, to url: URL,
+                                  progress: @escaping @Sendable (Double) -> Void) async throws {
+        let times = GifPlan.frameTimes(duration: duration)
+        guard !times.isEmpty else { throw VideoExportError.nothingToExport }
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString,
+                                                                times.count, nil) else {
+            throw VideoExportError.cannotCreateSession
+        }
+        let fileProperties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary
+        CGImageDestinationSetProperties(destination, fileProperties)
+        let frameProperties = [
+            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1 / GifPlan.framesPerSecond],
+        ] as CFDictionary
+
+        let generator = AVAssetImageGenerator(asset: preview.composition)
+        generator.videoComposition = preview.videoComposition
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = GifPlan.outputSize(for: size)
+        let tolerance = CMTime(value: 1, timescale: CMTimeScale(GifPlan.framesPerSecond * 4))
+        generator.requestedTimeToleranceBefore = tolerance
+        generator.requestedTimeToleranceAfter = tolerance
+
+        for (index, seconds) in times.enumerated() {
+            try Task.checkCancellation()
+            let (image, _) = try await generator.image(at: time(seconds))
+            CGImageDestinationAddImage(destination, image, frameProperties)
+            progress(Double(index + 1) / Double(times.count + 1))
+        }
+        try Task.checkCancellation()
+        guard CGImageDestinationFinalize(destination) else {
+            throw VideoExportError.failed("không ghi được file GIF")
+        }
+    }
+}
