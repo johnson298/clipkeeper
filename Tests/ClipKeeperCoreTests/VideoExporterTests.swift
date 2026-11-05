@@ -671,4 +671,58 @@ struct VideoExporterTests {
         let formats = try await video.load(.formatDescriptions)
         #expect(formats.first.map(CMFormatDescriptionGetMediaSubType) == kCMVideoCodecType_H264)
     }
+
+    // MARK: - Đồng bộ tiếng sau khi trộn
+
+    /// Giây đầu tiên track âm thanh (đầu tiên) của `url` có biên độ vượt `threshold` (tỉ lệ so với Int16.max).
+    private static func firstLoudTime(of url: URL, threshold: Double = 0.1) async throws -> Double? {
+        let asset = AVURLAsset(url: url)
+        let track = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 48_000,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ])
+        reader.add(output)
+        try #require(reader.startReading())
+        let limit = Int16(threshold * Double(Int16.max))
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let count = CMSampleBufferGetNumSamples(buffer)
+            var samples = [Int16](repeating: 0, count: count)
+            let status = samples.withUnsafeMutableBytes { raw in
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * 2, destination: raw.baseAddress!)
+            }
+            try #require(status == noErr)
+            if let index = samples.firstIndex(where: { abs(Int32($0)) > Int32(limit) }) {
+                reader.cancelReading()
+                return CMSampleBufferGetPresentationTimeStamp(buffer).seconds + Double(index) / 48_000
+            }
+        }
+        return nil
+    }
+
+    @Test("track âm thanh bắt đầu trễ 0,3 s vẫn ở đúng 0,3 s sau khi trộn",
+          arguments: [[0.0, 0.3], [0.3, 0.3]])
+    func lateAudioTrackKeepsSyncAfterMixdown(audioStarts: [Double]) async throws {
+        let space = try Workspace()
+        defer { space.cleanup() }
+        // Track 0 chỉ có mẫu 0 (im lặng), track 1 là sine bắt đầu ở 0,3 s.
+        let source = try await Self.makeSampleVideo(in: space.directory, audioTracks: 2,
+                                                    audioStarts: audioStarts, silentTracks: [0])
+
+        let saved = try await Self.export(source, edit: Self.freshEdit(), format: .mp4,
+                                          to: space.file("out.mp4"))
+
+        let seconds = try await Self.seconds(of: saved)
+        #expect(abs(seconds - 2.0) <= 0.15)
+        #expect(try await Self.tracks(of: saved, .audio).count == 1)
+        let onset = try #require(try await Self.firstLoudTime(of: saved))
+        #expect(abs(onset - 0.3) <= 0.05, "tiếng bắt đầu ở \(onset) s")
+    }
 }
