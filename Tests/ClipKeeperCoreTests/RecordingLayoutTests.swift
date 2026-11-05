@@ -36,4 +36,43 @@ struct RecordingLayoutTests {
         #expect(frame.height == 60)
         #expect(region.contains(frame))
     }
+
+    @Test func cameraBubbleKeepsPositionInsideRegion() {
+        let region = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let moved = CGRect(x: 100, y: 500, width: 180, height: 180)
+        #expect(CameraBubblePlacement.frame(keeping: moved, in: region) == moved)
+    }
+
+    @Test func cameraBubbleSnapsIntoRegionWhenOutside() {
+        let region = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let outside = CGRect(x: 1200, y: 24, width: 180, height: 180)
+        #expect(CameraBubblePlacement.frame(keeping: outside, in: region) == CameraBubblePlacement.frame(in: region))
+        let straddling = CGRect(x: 900, y: 24, width: 180, height: 180)
+        #expect(CameraBubblePlacement.frame(keeping: straddling, in: region) == CameraBubblePlacement.frame(in: region))
+    }
+
+    @Test func cameraBubbleShrinksAroundCenterForSmallRegion() {
+        // Vùng nhỏ → đường kính 60, giữ tâm nếu khung thu nhỏ vẫn nằm trong vùng.
+        let region = CGRect(x: 0, y: 0, width: 200, height: 150)
+        let current = CGRect(x: 10, y: 10, width: 180, height: 180)
+        #expect(CameraBubblePlacement.frame(keeping: current, in: region) == CGRect(x: 70, y: 70, width: 60, height: 60))
+    }
+
+    @Test(arguments: RecordingAudioMode.allCases)
+    func audioModeRoundTrips(mode: RecordingAudioMode) {
+        #expect(RecordingAudioMode(systemAudio: mode.includesSystemAudio, microphone: mode.includesMicrophone) == mode)
+    }
+
+    @Test func audioModeFlags() {
+        #expect(RecordingAudioMode(systemAudio: true, microphone: true) == .systemAndMicrophone)
+        #expect(RecordingAudioMode(systemAudio: true, microphone: false) == .system)
+        #expect(RecordingAudioMode(systemAudio: false, microphone: true) == .microphone)
+        #expect(RecordingAudioMode(systemAudio: false, microphone: false) == .none)
+    }
+
+    @Test func savedDeviceFallsBackToDefaultWhenUnplugged() {
+        #expect(MediaDeviceChoice.resolve(saved: "usb-mic", available: ["built-in", "usb-mic"]) == "usb-mic")
+        #expect(MediaDeviceChoice.resolve(saved: "airpods", available: ["built-in"]) == nil)
+        #expect(MediaDeviceChoice.resolve(saved: nil, available: ["built-in"]) == nil)
+    }
 }

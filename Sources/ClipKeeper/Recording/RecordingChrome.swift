@@ -9,7 +9,14 @@ import SwiftUI
 final class RecordingHUDModel {
     var elapsed: TimeInterval = 0
     var isPaused = false
+    /// Có khung camera: hiện nút camera ▾. Đặt trước `showRecording` (kích thước HUD đo lúc mở).
+    var hasCamera = false
+    var isCameraHidden = false
+    /// Camera đang dùng (`uniqueID`) — dấu ✓ trong menu.
+    var cameraID: String?
     @ObservationIgnored var onPauseToggle: () -> Void = {}
+    @ObservationIgnored var onToggleCameraHidden: () -> Void = {}
+    @ObservationIgnored var onSelectCamera: (String) -> Void = { _ in }
     @ObservationIgnored var onStop: () -> Void = {}
     @ObservationIgnored var onCancel: () -> Void = {}
 
@@ -42,6 +49,18 @@ private struct RecordingHUDView: View {
             }
             .buttonStyle(.plain)
             .help(model.isPaused ? "Tiếp tục" : "Tạm dừng")
+            if model.hasCamera {
+                Button { showCameraMenu() } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: model.isCameraHidden ? "video.slash.fill" : "video.fill")
+                            .frame(width: 18)
+                        Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).opacity(0.75)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Đổi camera hoặc ẩn / hiện khung camera")
+            }
             Button("■ Dừng") { model.onStop() }
                 .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.small)
             Button { model.onCancel() } label: { Label("Huỷ", systemImage: "xmark") }
@@ -55,6 +74,23 @@ private struct RecordingHUDView: View {
 }
 
 private extension RecordingHUDView {
+    /// Menu dựng lúc bấm: luôn đúng camera đang cắm.
+    func showCameraMenu() {
+        let menu = NSMenu()
+        menu.addItem(ClosureMenuItem(title: model.isCameraHidden ? "Hiện camera" : "Ẩn camera") {
+            model.onToggleCameraHidden()
+        })
+        menu.addItem(.separator())
+        let cameras = MediaDevices.cameras()
+        if cameras.isEmpty { menu.addDisabledItem("Không tìm thấy camera") }
+        for device in cameras {
+            menu.addItem(ClosureMenuItem(title: device.name, isOn: device.id == model.cameraID) {
+                model.onSelectCamera(device.id)
+            })
+        }
+        menu.popUpAtCurrentEvent()
+    }
+
     /// Chấm đỏ nhấp nháy theo thời gian khi đang quay; đứng yên màu vàng khi tạm dừng (không giữ trạng thái nên tiếp tục là chạy lại ngay).
     var pulsingDot: some View {
         TimelineView(.animation(paused: model.isPaused)) { context in

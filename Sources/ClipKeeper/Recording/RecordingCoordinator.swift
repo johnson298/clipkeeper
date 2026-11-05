@@ -16,6 +16,8 @@ final class RecordingCoordinator {
     private struct Sources {
         let systemAudio: Bool
         let microphone: Bool
+        /// nil = micro mặc định.
+        let microphoneID: String?
         let camera: Bool
     }
 
@@ -48,6 +50,8 @@ final class RecordingCoordinator {
     /// Đang hỏi quyền micro/camera cho phiên hiện tại; `suspendsSelector` = hộp thoại hệ thống đang mở, bộ chọn
     /// đã tạm đóng. Xoá trong `tearDownSetup` nên phiên mới không bị kẹt bởi lần hỏi của phiên cũ.
     private var pendingPermission: (model: RecordingSetupModel, suspendsSelector: Bool)?
+    /// Màn hình của thanh chuẩn bị — khung camera xem trước mở ở góc phải dưới màn này.
+    private var setupScreen: NSScreen?
 
     // Quay
     private var chrome: RecordingChrome?
@@ -113,34 +117,44 @@ final class RecordingCoordinator {
         else { return }
         sessionID += 1
         phase = .setup
-        // Quyền đã bị thu hồi thì hiện là tắt — đúng với những gì sẽ được ghi.
+        // Quyền đã bị thu hồi thì hiện là tắt — đúng với những gì sẽ được ghi. Thiết bị đã rút → mặc định.
         let model = RecordingSetupModel(
             systemAudio: prefs.recordsSystemAudio,
             microphone: prefs.recordsMicrophone && MediaPermissions.isAuthorized(.microphone),
-            camera: prefs.showsCamera && MediaPermissions.isAuthorized(.camera))
+            camera: prefs.showsCamera && MediaPermissions.isAuthorized(.camera),
+            microphoneID: MediaDeviceChoice.resolve(
+                saved: prefs.microphoneDeviceID, available: MediaDevices.microphones().map(\.id)),
+            cameraID: MediaDeviceChoice.resolve(
+                saved: prefs.cameraDeviceID, available: MediaDevices.cameras().map(\.id)))
         model.onModeChange = { [weak self] mode in self?.switchMode(to: mode) }
-        model.onToggleSystemAudio = { [weak self] in self?.toggleSystemAudio() }
-        model.onToggleMicrophone = { [weak self] in self?.toggleMedia(.microphone) }
-        model.onToggleCamera = { [weak self] in self?.toggleMedia(.camera) }
+        model.onSelectAudio = { [weak self] mode in self?.selectAudio(mode) }
+        model.onSelectMicrophone = { [weak self] id in self?.selectMicrophone(id) }
+        model.onSelectCamera = { [weak self] id in self?.selectCamera(id) }
+        model.onMenuTracking = { [weak self] isOpen in self?.menuTracking(isOpen) }
         model.onRecord = { [weak self] in self?.confirmSetup() }
         model.onCancel = { [weak self] in self?.cancelSetup() }
         setupModel = model
+        setupScreen = screen
         setupBar.show(model: model, on: screen)
         registerSetupKeys()
         openSelector(for: model.mode)
+        syncSetupCamera()
     }
 
     private func cancelSetup() {
         guard phase == .setup else { return }
         tearDownSetup()
+        closeCamera()
         phase = .idle
     }
 
+    /// Không đóng camera: khi đã chọn vùng, khung camera xem trước được giữ sang lúc quay.
     private func tearDownSetup() {
         closeSelector()
         unregisterSetupKeys()
         setupBar.close()
         setupModel = nil
+        setupScreen = nil
         pendingPermission = nil
     }
 
@@ -174,21 +188,85 @@ final class RecordingCoordinator {
         openSelector(for: mode)
     }
 
-    private func toggleSystemAudio() {
+    /// Menu đang mở thì Esc/↩ thuộc về menu (đóng menu / chọn mục), không huỷ hay bắt đầu quay.
+    private func menuTracking(_ isOpen: Bool) {
+        guard phase == .setup, pendingPermission?.suspendsSelector != true else { return }
+        if isOpen { unregisterSetupKeys() } else { registerSetupKeys() }
+    }
+
+    private func selectAudio(_ mode: RecordingAudioMode) {
         guard phase == .setup, let model = setupModel else { return }
-        model.systemAudio.toggle()
-        prefs.recordsSystemAudio = model.systemAudio
+        model.systemAudio = mode.includesSystemAudio
+        prefs.recordsSystemAudio = mode.includesSystemAudio
+        setMedia(.microphone, on: mode.includesMicrophone)
+    }
+
+    /// Chọn một micro cũng bật mic nếu đang tắt.
+    private func selectMicrophone(_ id: String?) {
+        guard phase == .setup, let model = setupModel else { return }
+        model.microphoneID = id
+        prefs.microphoneDeviceID = id
+        if !model.microphone { setMedia(.microphone, on: true) }
+    }
+
+    /// nil = tắt camera; chọn một camera thì bật (nếu đang tắt) hoặc đổi sang camera đó.
+    private func selectCamera(_ id: String?) {
+        guard phase == .setup, let model = setupModel else { return }
+        guard let id else { return setMedia(.camera, on: false) }
+        model.cameraID = id
+        prefs.cameraDeviceID = id
+        if model.camera { syncSetupCamera() } else { setMedia(.camera, on: true) }
+    }
+
+    // MARK: - Camera xem trước
+
+    /// Khung camera theo lựa chọn ở thanh chuẩn bị: bật + có quyền → mở (hoặc đổi camera, giữ vị trí); không → đóng.
+    /// Nằm trên lớp phủ chọn vùng để kéo được tới chỗ muốn đặt.
+    private func syncSetupCamera() {
+        guard phase == .setup, let model = setupModel, let screen = setupScreen else { return }
+        guard model.camera, MediaPermissions.isAuthorized(.camera) else { return closeCamera() }
+        if let camera {
+            do {
+                return try camera.switchDevice(to: model.cameraID)
+            } catch {
+                logger.error("Không đổi được camera: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        let frame = camera?.frame ?? CameraBubblePlacement.frame(in: screen.visibleFrame)
+        openCamera(at: frame, deviceID: model.cameraID, level: RecordingSetupBar.level)
+    }
+
+    /// Lỗi camera không chặn việc quay: báo rồi quay tiếp không camera.
+    @discardableResult
+    private func openCamera(at frame: CGRect, deviceID: String?, level: NSWindow.Level) -> CGWindowID? {
+        let bubble = camera ?? CameraBubbleWindow()
+        do {
+            try bubble.show(at: frame, deviceID: deviceID, level: level)
+            camera = bubble
+            return bubble.windowID
+        } catch {
+            camera = nil
+            logger.error("Không mở được camera: \(error.localizedDescription, privacy: .public)")
+            ToastCenter.shared.show("Không mở được camera: \(error.localizedDescription)", symbol: "video.slash.fill")
+            return nil
+        }
+    }
+
+    private func closeCamera() {
+        camera?.close()
+        camera = nil
     }
 
     // MARK: - Quyền micro / camera
 
     /// Bật cần quyền: hỏi hệ thống; bị từ chối → nút tự tắt + toast mở System Settings. Lưu lựa chọn vào `Preferences`.
-    private func toggleMedia(_ kind: MediaPermissions.Kind) {
+    private func setMedia(_ kind: MediaPermissions.Kind, on turningOn: Bool) {
         guard phase == .setup, let model = setupModel, pendingPermission == nil else { return }
-        let turningOn = !isOn(kind, in: model)
+        guard isOn(kind, in: model) != turningOn else { return }
         setOn(kind, turningOn, in: model)
         guard turningOn, !MediaPermissions.isAuthorized(kind) else {
             setPreference(kind, turningOn)
+            syncSetupCamera()
             return
         }
         // Hộp thoại xin quyền của hệ thống có thể nằm dưới lớp phủ: tạm đóng bộ chọn + nhả Esc/↩ trong lúc hỏi.
@@ -208,7 +286,7 @@ final class RecordingCoordinator {
                 registerSetupKeys()
                 openSelector(for: model.mode)
             }
-            guard !granted else { return }
+            guard !granted else { return syncSetupCamera() }
             setOn(kind, false, in: model)
             showPermissionDenied(kind)
         }
@@ -347,6 +425,7 @@ final class RecordingCoordinator {
         let sources = Sources(
             systemAudio: model.systemAudio,
             microphone: model.microphone && MediaPermissions.isAuthorized(.microphone),
+            microphoneID: model.microphoneID,
             camera: model.camera && MediaPermissions.isAuthorized(.camera))
         tearDownSetup() // nhả Esc tạm trước khi đếm ngược đăng ký Esc của nó
         phase = .countdown
@@ -360,7 +439,7 @@ final class RecordingCoordinator {
         let region = PinGeometry.globalFrame(of: rect, inScreen: screen.frame)
         let chrome = RecordingChrome(screen: screen, region: region, hotkeys: hotkeys)
         self.chrome = chrome
-        let cameraID = sources.camera ? showCamera(in: region) : nil
+        let cameraID = placeCamera(in: region, enabled: sources.camera)
         // Esc huỷ task ngay (Task.sleep ném lỗi) thay vì đợi hết giây đang đếm.
         let counted = await chrome.countdown(onCancel: { [weak self] in self?.sessionTask?.cancel() })
         guard sessionID == id else { return }
@@ -376,7 +455,8 @@ final class RecordingCoordinator {
         let recorder = ScreenRecorder(
             options: RecordingOptions(
                 screen: screen, rect: rect, fps: prefs.recordingFPS, systemAudio: sources.systemAudio,
-                microphone: sources.microphone, visibleWindowIDs: cameraID.map { [$0] } ?? []),
+                microphone: sources.microphone, microphoneID: sources.microphoneID,
+                visibleWindowIDs: cameraID.map { [$0] } ?? []),
             outputURL: url)
         recorder.onUnexpectedStop = { [weak self] error in self?.recordingStoppedUnexpectedly(error) }
         self.recorder = recorder
@@ -399,18 +479,19 @@ final class RecordingCoordinator {
         showHUD(chrome: chrome)
     }
 
-    /// Lỗi camera không chặn việc quay: báo rồi quay tiếp không camera.
-    private func showCamera(in region: CGRect) -> CGWindowID? {
-        let bubble = CameraBubbleWindow()
-        do {
-            try bubble.show(in: region)
-            camera = bubble
-            return bubble.windowID
-        } catch {
-            logger.error("Không mở được camera: \(error.localizedDescription, privacy: .public)")
-            ToastCenter.shared.show("Không mở được camera: \(error.localizedDescription)", symbol: "video.slash.fill")
+    /// Khung camera xem trước (nếu có) dời vào vùng quay — giữ chỗ người dùng đã kéo nếu nằm trọn trong vùng —
+    /// và hạ xuống `.statusBar`. Chưa mở được lúc chuẩn bị thì thử mở lại ở góc phải dưới vùng quay.
+    private func placeCamera(in region: CGRect, enabled: Bool) -> CGWindowID? {
+        guard enabled else {
+            closeCamera()
             return nil
         }
+        guard let camera, let current = camera.frame else {
+            return openCamera(at: CameraBubblePlacement.frame(in: region), deviceID: prefs.cameraDeviceID,
+                              level: .statusBar)
+        }
+        camera.place(at: CameraBubblePlacement.frame(keeping: current, in: region), level: .statusBar)
+        return camera.windowID
     }
 
     private func abortStart() {
@@ -433,6 +514,10 @@ final class RecordingCoordinator {
         model.onPauseToggle = { [weak self] in self?.togglePause() }
         model.onStop = { [weak self] in self?.stop() }
         model.onCancel = { [weak self] in self?.cancelRecording() }
+        model.onToggleCameraHidden = { [weak self] in self?.toggleCameraHidden() }
+        model.onSelectCamera = { [weak self] id in self?.switchRecordingCamera(to: id) }
+        model.hasCamera = camera != nil
+        model.cameraID = camera?.deviceID
         hudModel = model
         chrome.showRecording(model: model)
         hudTimer?.cancel()
@@ -448,6 +533,28 @@ final class RecordingCoordinator {
         guard let recorder, let hudModel else { return }
         hudModel.elapsed = recorder.elapsed
         hudModel.isPaused = recorder.isPaused
+    }
+
+    /// Ẩn / hiện khung camera giữa chừng — phần ẩn không có camera trong video.
+    private func toggleCameraHidden() {
+        guard phase == .recording, let camera, let hudModel else { return }
+        camera.setHidden(!camera.isHidden)
+        hudModel.isCameraHidden = camera.isHidden
+    }
+
+    /// Đổi camera khi đang quay (đang ẩn thì hiện lại). Lỗi → giữ camera cũ + toast.
+    private func switchRecordingCamera(to id: String) {
+        guard phase == .recording, let camera, let hudModel else { return }
+        do {
+            try camera.switchDevice(to: id)
+            prefs.cameraDeviceID = id
+        } catch {
+            logger.error("Không đổi được camera: \(error.localizedDescription, privacy: .public)")
+            ToastCenter.shared.show("Không đổi được camera: \(error.localizedDescription)", symbol: "video.slash.fill")
+        }
+        camera.setHidden(false)
+        hudModel.cameraID = camera.deviceID
+        hudModel.isCameraHidden = camera.isHidden
     }
 
     private func togglePause() {

@@ -13,6 +13,8 @@ struct RecordingOptions {
     let fps: Int
     let systemAudio: Bool
     let microphone: Bool
+    /// `uniqueID` của micro; nil = micro mặc định của hệ thống.
+    let microphoneID: String?
     /// Cửa sổ của app mình vẫn được quay (khung camera); mọi cửa sổ khác của app bị loại.
     let visibleWindowIDs: [CGWindowID]
 }
@@ -231,6 +233,7 @@ final class ScreenRecorder {
         config.capturesAudio = options.systemAudio
         config.excludesCurrentProcessAudio = true
         config.captureMicrophone = options.microphone
+        if options.microphone { config.microphoneCaptureDeviceID = options.microphoneID }
         config.sampleRate = Self.audioSampleRate
         config.channelCount = Self.audioChannelCount
         return (filter, config)

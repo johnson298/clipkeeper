@@ -31,6 +31,34 @@ enum RecordingSetupMode: CaseIterable {
     }
 }
 
+extension RecordingAudioMode {
+    var title: String {
+        switch self {
+        case .systemAndMicrophone: "Máy + Mic"
+        case .system: "Tiếng máy"
+        case .microphone: "Mic"
+        case .none: "Không tiếng"
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .systemAndMicrophone: "Tiếng máy + Mic"
+        case .system: "Chỉ tiếng máy"
+        case .microphone: "Chỉ mic"
+        case .none: "Không ghi tiếng"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .systemAndMicrophone, .system: "speaker.wave.2.fill"
+        case .microphone: "mic.fill"
+        case .none: "speaker.slash"
+        }
+    }
+}
+
 /// Trạng thái thanh chuẩn bị quay. Coordinator đặt giá trị và gắn các callback `@ObservationIgnored` (weak self).
 @MainActor
 @Observable
@@ -39,22 +67,81 @@ final class RecordingSetupModel {
     var systemAudio: Bool
     var microphone: Bool
     var camera: Bool
+    /// nil = micro mặc định của hệ thống.
+    var microphoneID: String?
+    /// nil = camera mặc định của hệ thống.
+    var cameraID: String?
 
     @ObservationIgnored var onModeChange: (RecordingSetupMode) -> Void = { _ in }
-    @ObservationIgnored var onToggleSystemAudio: () -> Void = {}
-    @ObservationIgnored var onToggleMicrophone: () -> Void = {}
-    @ObservationIgnored var onToggleCamera: () -> Void = {}
+    @ObservationIgnored var onSelectAudio: (RecordingAudioMode) -> Void = { _ in }
+    /// nil = micro mặc định.
+    @ObservationIgnored var onSelectMicrophone: (String?) -> Void = { _ in }
+    /// nil = tắt camera.
+    @ObservationIgnored var onSelectCamera: (String?) -> Void = { _ in }
+    /// true khi menu Âm thanh / Camera mở, false khi đóng — để nhả Esc/↩ tạm trong lúc chọn menu.
+    @ObservationIgnored var onMenuTracking: (Bool) -> Void = { _ in }
     @ObservationIgnored var onRecord: () -> Void = {}
     @ObservationIgnored var onCancel: () -> Void = {}
 
-    init(systemAudio: Bool, microphone: Bool, camera: Bool) {
+    init(systemAudio: Bool, microphone: Bool, camera: Bool, microphoneID: String?, cameraID: String?) {
         self.systemAudio = systemAudio
         self.microphone = microphone
         self.camera = camera
+        self.microphoneID = microphoneID
+        self.cameraID = cameraID
+    }
+
+    var audioMode: RecordingAudioMode { RecordingAudioMode(systemAudio: systemAudio, microphone: microphone) }
+}
+
+/// Menu thả xuống của nút Âm thanh / Camera, dựng lúc bấm nên luôn đúng thiết bị đang cắm.
+@MainActor
+private enum SetupMenus {
+    static func showAudio(model: RecordingSetupModel) {
+        let menu = NSMenu()
+        menu.addItem(.sectionHeader(title: "Nguồn tiếng"))
+        for mode in RecordingAudioMode.allCases {
+            menu.addItem(ClosureMenuItem(title: mode.menuTitle, isOn: model.audioMode == mode) {
+                model.onSelectAudio(mode)
+            })
+        }
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "Micro"))
+        let defaultName = MediaDevices.defaultMicrophoneName.map { "Mặc định (\($0))" } ?? "Mặc định"
+        menu.addItem(ClosureMenuItem(title: defaultName, isOn: model.microphoneID == nil) {
+            model.onSelectMicrophone(nil)
+        })
+        for device in MediaDevices.microphones() {
+            menu.addItem(ClosureMenuItem(title: device.name, isOn: model.microphoneID == device.id) {
+                model.onSelectMicrophone(device.id)
+            })
+        }
+        popUp(menu, model: model)
+    }
+
+    static func showCamera(model: RecordingSetupModel) {
+        let menu = NSMenu()
+        menu.addItem(ClosureMenuItem(title: "Tắt camera", isOn: !model.camera) { model.onSelectCamera(nil) })
+        menu.addItem(.separator())
+        let cameras = MediaDevices.cameras()
+        if cameras.isEmpty { menu.addDisabledItem("Không tìm thấy camera") }
+        let selected = model.cameraID ?? MediaDevices.defaultCameraID
+        for device in cameras {
+            menu.addItem(ClosureMenuItem(title: device.name, isOn: model.camera && selected == device.id) {
+                model.onSelectCamera(device.id)
+            })
+        }
+        popUp(menu, model: model)
+    }
+
+    private static func popUp(_ menu: NSMenu, model: RecordingSetupModel) {
+        model.onMenuTracking(true)
+        menu.popUpAtCurrentEvent()
+        model.onMenuTracking(false)
     }
 }
 
-/// `[Vùng] [Cửa sổ] [Toàn màn hình] | [Tiếng máy] [Mic] [Camera] | [● Quay] [✕]`
+/// `[Vùng] [Cửa sổ] [Toàn màn hình] | [Âm thanh ▾] [Camera ▾] | [● Quay] [✕]`
 private struct RecordingSetupView: View {
     let model: RecordingSetupModel
 
@@ -65,12 +152,11 @@ private struct RecordingSetupView: View {
                             isOn: model.mode == mode) { model.onModeChange(mode) }
             }
             SetupDivider()
-            SetupButton(title: "Tiếng máy", symbol: model.systemAudio ? "speaker.wave.2.fill" : "speaker.slash",
-                        help: "Ghi âm thanh của máy", isOn: model.systemAudio) { model.onToggleSystemAudio() }
-            SetupButton(title: "Mic", symbol: model.microphone ? "mic.fill" : "mic.slash",
-                        help: "Ghi tiếng từ micro mặc định", isOn: model.microphone) { model.onToggleMicrophone() }
+            SetupButton(title: model.audioMode.title, symbol: model.audioMode.symbol, help: "Chọn nguồn tiếng và micro",
+                        isOn: model.audioMode != .none, showsMenu: true) { SetupMenus.showAudio(model: model) }
             SetupButton(title: "Camera", symbol: model.camera ? "video.fill" : "video.slash",
-                        help: "Hiện khung camera tròn trong video", isOn: model.camera) { model.onToggleCamera() }
+                        help: "Khung camera tròn trong video — kéo để đặt vị trí", isOn: model.camera,
+                        showsMenu: true) { SetupMenus.showCamera(model: model) }
             SetupDivider()
             Button { model.onRecord() } label: {
                 Label("Quay", systemImage: "record.circle.fill")
@@ -112,6 +198,8 @@ private struct SetupButton: View {
     let symbol: String
     let help: String
     let isOn: Bool
+    /// Có menu thả xuống: thêm mũi tên ▾.
+    var showsMenu = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -120,6 +208,9 @@ private struct SetupButton: View {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .medium))
                 if let title { Text(title).font(.system(size: 12, weight: .medium)) }
+                if showsMenu {
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).opacity(0.75)
+                }
             }
             .foregroundStyle(isOn ? Color.white : Color.white.opacity(0.82))
             .padding(.horizontal, title == nil ? 0 : 8)

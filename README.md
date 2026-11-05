@@ -54,7 +54,7 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 Lần đầu chụp, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Screen & System Audio Recording →
 bật ClipKeeper** (hoặc Cài đặt → tab Quyền), rồi mở lại app nếu macOS yêu cầu. Không có quyền: các phím ⌥⌘1…7 không chụp/quay được.
 
-Quay màn hình còn dùng **Micro** và **Camera** — macOS chỉ hỏi khi bạn bật nút Mic/Camera trên thanh chuẩn bị quay lần đầu.
+Quay màn hình còn dùng **Micro** và **Camera** — macOS chỉ hỏi khi bạn bật mic (menu Âm thanh) hoặc camera (menu Camera) trên thanh chuẩn bị quay lần đầu.
 Bị từ chối thì nút tự tắt, có nút mở đúng trang System Settings (hoặc Cài đặt → tab Quyền).
 
 ## Phím tắt
@@ -162,8 +162,11 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] ⌥⌘7 → thanh chuẩn bị ở cạnh trên màn hình có chuột; kéo vùng → ↩ (hoặc "Quay") → đếm ngược 3-2-1 → viền + HUD; phát nhạc → ⌥⌘7 dừng → cửa sổ "Xem lại video" có tiếng; viền/HUD/đếm ngược không có trong video.
 - [ ] ⌥⌘7 chế độ "Cửa sổ" (click một cửa sổ) và "Toàn màn hình" (click một màn hình) → video đúng khung, đúng độ nét gốc; thử cả màn hình phụ.
 - [ ] Đang quay bấm ⏸ trên HUD, đổi nội dung màn hình, phát âm thanh, rồi ▶ → video liền mạch, không có đoạn lúc tạm dừng, hình sau khi tiếp tục là nội dung mới; HUD không bị cắt chữ.
-- [ ] Bật Mic lần đầu → macOS hỏi quyền; từ chối → nút Mic tự tắt + toast "Mở cài đặt". Cho phép, bật cả Mic + Tiếng máy → lưu MP4 → nghe được cả giọng lẫn tiếng máy, giọng khớp hình (file chỉ có 1 track âm thanh).
-- [ ] Bật Camera → khung tròn góc phải dưới vùng quay, ảnh lật gương, kéo đi được; khung camera CÓ trong video.
+- [ ] Menu Âm thanh ▾ → chọn "Tiếng máy + Mic" lần đầu → macOS hỏi quyền; từ chối → về "Chỉ tiếng máy" + toast "Mở cài đặt". Cho phép → lưu MP4 → nghe được cả giọng lẫn tiếng máy, giọng khớp hình (file chỉ có 1 track âm thanh).
+- [ ] Menu Âm thanh ▾ → mục Micro liệt kê các mic đang cắm (AirPods, mic USB…); chọn một mic → bản quay dùng đúng mic đó. Rút mic đã chọn rồi mở lại ⌥⌘7 → về "Mặc định".
+- [ ] Menu Camera ▾ → chọn camera → khung tròn hiện ngay ở góc phải dưới màn hình lúc đang chọn vùng, ảnh lật gương, kéo đi được; đổi camera giữ nguyên vị trí khung.
+- [ ] Kéo khung camera vào trong vùng sẽ quay → khi quay giữ đúng chỗ đó; để ngoài vùng → tự về góc phải dưới vùng quay. Khung camera CÓ trong video. Huỷ (Esc) ở bước chuẩn bị → khung camera đóng.
+- [ ] Đang quay có camera → nút camera ▾ trên HUD: "Ẩn camera" → khung biến mất (đèn camera tắt), đoạn đó trong video không có camera; "Hiện camera" → có lại. Chọn camera khác → khung đổi hình ngay, video không mất khung camera.
 - [ ] Esc lúc chuẩn bị và lúc đếm ngược (kể cả khi đang click sang app khác) → huỷ, không để lại cửa sổ nào; ✕ Huỷ trên HUD khi đã quay > 5 s → hỏi xác nhận.
 - [ ] Rút màn hình phụ / chọn "Dừng chia sẻ" trên thanh menu macOS khi đang quay → vẫn mở cửa sổ xem lại với phần đã quay + toast "Quay bị dừng".
 - [ ] Cửa sổ xem lại: Space phát/dừng; S chia tại đầu phát; click đoạn → ⌫ xoá/khôi phục, menu Tốc độ 2× → thời lượng đổi đúng; kéo hai tay nắm vàng cắt đầu/đuôi (click không kéo không đổi gì); Crop → kéo tay nắm, nhãn "W × H"; ⌘Z / ⇧⌘Z.

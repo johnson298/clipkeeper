@@ -27,6 +27,8 @@ final class Preferences {
         static let recordsSystemAudio = "recordsSystemAudio"
         static let recordsMicrophone = "recordsMicrophone"
         static let showsCamera = "showsCamera"
+        static let microphoneDeviceID = "microphoneDeviceID"
+        static let cameraDeviceID = "cameraDeviceID"
     }
 
     static let historyLimitOptions = [200, 500, 1_000, 2_000, 5_000]
@@ -54,6 +56,9 @@ final class Preferences {
     var recordsSystemAudio: Bool { didSet { defaults.set(recordsSystemAudio, forKey: Key.recordsSystemAudio) } }
     var recordsMicrophone: Bool { didSet { defaults.set(recordsMicrophone, forKey: Key.recordsMicrophone) } }
     var showsCamera: Bool { didSet { defaults.set(showsCamera, forKey: Key.showsCamera) } }
+    /// `uniqueID` của AVCaptureDevice; nil = thiết bị mặc định của hệ thống.
+    var microphoneDeviceID: String? { didSet { defaults.set(microphoneDeviceID, forKey: Key.microphoneDeviceID) } }
+    var cameraDeviceID: String? { didSet { defaults.set(cameraDeviceID, forKey: Key.cameraDeviceID) } }
     var watermark: WatermarkSettings {
         didSet { defaults.set(try? JSONEncoder().encode(watermark), forKey: Key.watermark) }
     }
@@ -89,6 +94,8 @@ final class Preferences {
         recordsSystemAudio = defaults.object(forKey: Key.recordsSystemAudio) as? Bool ?? true
         recordsMicrophone = defaults.bool(forKey: Key.recordsMicrophone)
         showsCamera = defaults.bool(forKey: Key.showsCamera)
+        microphoneDeviceID = defaults.string(forKey: Key.microphoneDeviceID)
+        cameraDeviceID = defaults.string(forKey: Key.cameraDeviceID)
         watermark = defaults.data(forKey: Key.watermark)
             .flatMap { try? JSONDecoder().decode(WatermarkSettings.self, from: $0) } ?? WatermarkSettings()
         annotationTool = defaults.string(forKey: Key.annotationTool).flatMap(AnnotationTool.init) ?? .arrow
