@@ -21,6 +21,7 @@ struct RecordingLayoutTests {
         #expect(GifPlan.outputSize(for: CGSize(width: 1920, height: 1080)) == CGSize(width: 960, height: 540))
         #expect(GifPlan.outputSize(for: CGSize(width: 400, height: 300)) == CGSize(width: 400, height: 300))
         #expect(GifPlan.outputSize(for: CGSize(width: 1080, height: 1920)) == CGSize(width: 540, height: 960))
+        #expect(GifPlan.outputSize(for: CGSize(width: 10_000, height: 1)) == CGSize(width: 960, height: 1))
     }
 
     @Test func cameraBubbleBottomRight() {

@@ -22,10 +22,9 @@ public enum GifPlan {
 
     /// Thu nhỏ giữ tỉ lệ để cạnh dài <= maxSide; không phóng to; làm tròn pixel.
     public static func outputSize(for size: CGSize) -> CGSize {
-        let longest = max(size.width, size.height)
-        guard longest > maxSide else { return size }
-        let scale = maxSide / longest
-        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let scale = min(1, maxSide / max(size.width, size.height, 1))
+        // Ảnh rất dẹt: cạnh ngắn không được tròn về 0 px.
+        return CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
     }
 }
 
