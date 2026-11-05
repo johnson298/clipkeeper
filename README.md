@@ -23,6 +23,9 @@ thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sy
 - **Chụp màn hình** — ⌥⌘1…6: toàn màn hình, vùng + vẽ tại chỗ (⌥⌘2, kiểu Lightshot), cửa sổ, OCR (copy chữ
   tiếng Việt/Anh, offline), vùng nhanh, cuộn trang. Ảnh vào clipboard + lịch sử; lưu file, in, **ghim ảnh nổi**
   trên mọi cửa sổ; **ghép ảnh** từ lịch sử (⌘M khi chọn ≥ 2 ảnh); **watermark** chữ/logo (Cài đặt → Chụp màn hình).
+- **Quay màn hình** (macOS 15+) — ⌥⌘7: quay vùng / cửa sổ / toàn màn hình, thu **tiếng máy** (không cần driver ảo),
+  mic, khung camera tròn góc phải dưới; tạm dừng liền mạch. Dừng → cửa sổ xem lại: cắt đầu/đuôi, chia đoạn rồi xoá
+  hoặc tăng tốc 1.5×/2×/4× từng đoạn, crop; lưu MP4 / MOV / GIF (≤ 60 s) vào `~/Movies/ClipKeeper`.
 - **Riêng tư** — bỏ qua nội dung đánh dấu concealed/transient (1Password, Bitwarden, Keychain…),
   danh sách app bị chặn, tạm dừng ghi.
 - Giữ tối đa 1.000 mục chưa ghim, tuỳ chọn tự xoá mục cũ hơn 7/30/90 ngày (hỏi xác nhận trước khi xoá).
@@ -33,7 +36,7 @@ thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sy
 ```bash
 ./build.sh --install --open   # build + cài vào /Applications + mở (khuyên dùng)
 ./build.sh --open             # build + mở từ thư mục dự án
-swift test                    # 203 unit test cho ClipKeeperCore
+swift test                    # unit test cho ClipKeeperCore
 ```
 
 App ký bằng chứng chỉ **Apple Development** trên máy (nếu có) nên quyền Accessibility không mất sau mỗi lần build.
@@ -49,7 +52,10 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 ## Quyền Ghi màn hình (cần để chụp màn hình)
 
 Lần đầu chụp, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Screen & System Audio Recording →
-bật ClipKeeper** (hoặc Cài đặt → tab Quyền), rồi mở lại app nếu macOS yêu cầu. Không có quyền: các phím ⌥⌘1…6 không chụp được.
+bật ClipKeeper** (hoặc Cài đặt → tab Quyền), rồi mở lại app nếu macOS yêu cầu. Không có quyền: các phím ⌥⌘1…7 không chụp/quay được.
+
+Quay màn hình còn dùng **Micro** và **Camera** — macOS chỉ hỏi khi bạn bật nút Mic/Camera trên thanh chuẩn bị quay lần đầu.
+Bị từ chối thì nút tự tắt, có nút mở đúng trang System Settings (hoặc Cài đặt → tab Quyền).
 
 ## Phím tắt
 
@@ -65,6 +71,7 @@ bật ClipKeeper** (hoặc Cài đặt → tab Quyền), rồi mở lại app n�
 | ⌥⌘4 | OCR: kéo vùng → copy chữ |
 | ⌥⌘5 | Chụp vùng nhanh: thả chuột là copy |
 | ⌥⌘6 | Chụp cuộn trang |
+| ⌥⌘7 | Quay màn hình; bấm lại khi đang quay = dừng |
 
 | Trong panel | |
 |---|---|
@@ -152,6 +159,17 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] Bật "Tạm dừng ghi clipboard" → ⌥⌘5 → ⌘V dán được ảnh nhưng lịch sử không có mục mới.
 - [ ] Menu thanh menu → "Chụp màn hình" → đủ 6 mục kèm phím tắt, mỗi mục chạy đúng kiểu chụp.
 - [ ] Watermark bật, ⌥⌘6 ảnh rất dài → watermark cỡ vừa phải (theo cạnh ngắn), không tràn mép; ⌘P in xong → focus quay lại app trước đó.
+- [ ] ⌥⌘7 → thanh chuẩn bị ở cạnh trên màn hình có chuột; kéo vùng → ↩ (hoặc "Quay") → đếm ngược 3-2-1 → viền + HUD; phát nhạc → ⌥⌘7 dừng → cửa sổ "Xem lại video" có tiếng; viền/HUD/đếm ngược không có trong video.
+- [ ] ⌥⌘7 chế độ "Cửa sổ" (click một cửa sổ) và "Toàn màn hình" (click một màn hình) → video đúng khung, đúng độ nét gốc; thử cả màn hình phụ.
+- [ ] Đang quay bấm ⏸ trên HUD, đổi nội dung màn hình, phát âm thanh, rồi ▶ → video liền mạch, không có đoạn lúc tạm dừng, hình sau khi tiếp tục là nội dung mới; HUD không bị cắt chữ.
+- [ ] Bật Mic lần đầu → macOS hỏi quyền; từ chối → nút Mic tự tắt + toast "Mở cài đặt". Cho phép, bật cả Mic + Tiếng máy → lưu MP4 → nghe được cả giọng lẫn tiếng máy, giọng khớp hình (file chỉ có 1 track âm thanh).
+- [ ] Bật Camera → khung tròn góc phải dưới vùng quay, ảnh lật gương, kéo đi được; khung camera CÓ trong video.
+- [ ] Esc lúc chuẩn bị và lúc đếm ngược (kể cả khi đang click sang app khác) → huỷ, không để lại cửa sổ nào; ✕ Huỷ trên HUD khi đã quay > 5 s → hỏi xác nhận.
+- [ ] Rút màn hình phụ / chọn "Dừng chia sẻ" trên thanh menu macOS khi đang quay → vẫn mở cửa sổ xem lại với phần đã quay + toast "Quay bị dừng".
+- [ ] Cửa sổ xem lại: Space phát/dừng; S chia tại đầu phát; click đoạn → ⌫ xoá/khôi phục, menu Tốc độ 2× → thời lượng đổi đúng; kéo hai tay nắm vàng cắt đầu/đuôi (click không kéo không đổi gì); Crop → kéo tay nắm, nhãn "W × H"; ⌘Z / ⇧⌘Z.
+- [ ] Lưu MP4 / MOV / GIF → file trong `~/Movies/ClipKeeper` (hoặc thư mục đã chọn ở Cài đặt → Quay màn hình), toast "Đã lưu video" → "Mở thư mục" chọn sẵn file; GIF > 60 s → nút Lưu tắt kèm lời nhắc.
+- [ ] Đóng cửa sổ xem lại khi chưa lưu → "Bỏ video vừa quay?"; Bỏ → cửa sổ đóng, app không thoát; Huỷ → giữ cửa sổ.
+- [ ] macOS 14: ⌥⌘7 → toast "Quay màn hình cần macOS 15 trở lên".
 - [ ] Để OhMyShot (hoặc app khác giữ ⌥⌘1…5) chạy → mở ClipKeeper: phím nào hoạt động thì đúng một app phản hồi (không chụp đôi); Cài đặt → Phím tắt → "Khôi phục mặc định" báo "… đang bị app khác giữ" cho các phím trùng; đổi sang tổ hợp khác → hoạt động.
 
 ## Cấu trúc
