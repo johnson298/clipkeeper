@@ -2,7 +2,7 @@ import AppKit
 import ClipKeeperCore
 import SwiftUI
 
-/// Tab "Quay màn hình": thư mục lưu, định dạng và tốc độ khung mặc định.
+/// Tab "Quay màn hình" (chỉ có trên macOS 15+): thư mục lưu, định dạng và tốc độ khung mặc định.
 struct RecordingSettings: View {
     @Bindable var prefs: Preferences
 
@@ -21,10 +21,6 @@ struct RecordingSettings: View {
                 }
             } header: {
                 Text("Thư mục lưu")
-            } footer: {
-                if #unavailable(macOS 15) {
-                    Text("Cần macOS 15 trở lên")
-                }
             }
             Section("Mặc định") {
                 Picker("Định dạng", selection: $prefs.recordingFormat) {

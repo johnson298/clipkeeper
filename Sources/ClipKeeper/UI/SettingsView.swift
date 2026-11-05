@@ -11,14 +11,24 @@ enum SettingsTabs {
 
     static func items(model: AppModel) -> [NSTabViewItem] {
         let prefs = model.prefs
+        // Quay màn hình cần macOS 15: máy cũ không có tab này (⌥⌘7 vẫn báo bằng toast).
+        let recording = isRecordingSupported
+            ? [item("Quay màn hình", symbol: "record.circle", RecordingSettings(prefs: prefs))]
+            : []
         return [
             item("Chung", symbol: "gearshape", GeneralSettings(model: model, prefs: prefs)),
             item("Phím tắt", symbol: "keyboard", ShortcutSettings(model: model, prefs: prefs)),
             item("Chụp màn hình", symbol: "camera.viewfinder", ScreenshotSettings(prefs: prefs)),
-            item("Quay màn hình", symbol: "record.circle", RecordingSettings(prefs: prefs)),
+        ] + recording + [
             item("Riêng tư", symbol: "hand.raised", PrivacySettings(model: model, prefs: prefs)),
             item("Quyền", symbol: "lock.shield", PermissionSettings()),
         ]
+    }
+
+    /// Quay màn hình (và micro / camera đi kèm) cần macOS 15 trở lên.
+    static var isRecordingSupported: Bool {
+        if #available(macOS 15, *) { return true }
+        return false
     }
 
     private static func item(_ label: String, symbol: String, _ content: some View) -> NSTabViewItem {
@@ -364,20 +374,25 @@ private struct PermissionSettings: View {
             } footer: {
                 Text("System Settings → Privacy & Security → Screen & System Audio Recording → bật ClipKeeper. Có thể cần mở lại app sau khi cấp.")
             }
-            mediaSection(
-                .microphone, title: "Micro", granted: canUseMicrophone,
-                grantedText: "Đã cấp. ClipKeeper có thể thu tiếng mic khi quay màn hình.",
-                deniedText: "Chưa cấp. Không có quyền này, video quay không có tiếng mic.",
-                footer: "System Settings → Privacy & Security → Microphone → bật ClipKeeper.")
-            mediaSection(
-                .camera, title: "Camera", granted: canUseCamera,
-                grantedText: "Đã cấp. ClipKeeper có thể hiện khung camera khi quay màn hình.",
-                deniedText: "Chưa cấp. Không có quyền này, ClipKeeper không hiện được khung camera.",
-                footer: "System Settings → Privacy & Security → Camera → bật ClipKeeper.")
+            // Micro / camera chỉ dùng khi quay màn hình (macOS 15+).
+            if SettingsTabs.isRecordingSupported {
+                mediaSection(
+                    .microphone, title: "Micro", granted: canUseMicrophone,
+                    grantedText: "Đã cấp. ClipKeeper có thể thu tiếng mic khi quay màn hình.",
+                    deniedText: "Chưa cấp. Không có quyền này, video quay không có tiếng mic.",
+                    footer: "System Settings → Privacy & Security → Microphone → bật ClipKeeper.")
+                mediaSection(
+                    .camera, title: "Camera", granted: canUseCamera,
+                    grantedText: "Đã cấp. ClipKeeper có thể hiện khung camera khi quay màn hình.",
+                    deniedText: "Chưa cấp. Không có quyền này, ClipKeeper không hiện được khung camera.",
+                    footer: "System Settings → Privacy & Security → Camera → bật ClipKeeper.")
+            }
         }
         .formStyle(.grouped)
-        .onReceive(timer) { _ in trusted = PasteService.isTrusted
+        .onReceive(timer) { _ in
+            trusted = PasteService.isTrusted
             canRecordScreen = ScreenCapturer.hasPermission
+            guard SettingsTabs.isRecordingSupported else { return }
             canUseMicrophone = MediaPermissions.isAuthorized(.microphone)
             canUseCamera = MediaPermissions.isAuthorized(.camera)
         }
