@@ -138,9 +138,14 @@ public enum AnnotationRenderer {
 
     private static func drawBlur(bounds: CGRect, in ctx: CGContext, source: CGImage?, sourceScale: CGFloat) {
         guard let source, bounds.width > 0, bounds.height > 0 else { return }
+        // Vùng làm mờ tràn ra ngoài ảnh nguồn (vắt qua màn khác): chỉ làm mờ phần nằm trong, không kéo giãn nó.
+        let imageRect = CGRect(x: 0, y: 0, width: source.width, height: source.height)
         let pixelRect = CGRect(x: bounds.minX * sourceScale, y: bounds.minY * sourceScale,
-                               width: bounds.width * sourceScale, height: bounds.height * sourceScale).integral
-        guard let crop = source.cropping(to: pixelRect) else { return }
+                               width: bounds.width * sourceScale, height: bounds.height * sourceScale)
+            .integral.intersection(imageRect)
+        guard !pixelRect.isEmpty, let crop = source.cropping(to: pixelRect) else { return }
+        let bounds = CGRect(x: pixelRect.minX / sourceScale, y: pixelRect.minY / sourceScale,
+                            width: pixelRect.width / sourceScale, height: pixelRect.height / sourceScale)
         let input = CIImage(cgImage: crop)
         let filter = CIFilter(name: "CIPixellate")
         filter?.setValue(input, forKey: kCIInputImageKey)

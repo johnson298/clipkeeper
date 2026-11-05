@@ -3,7 +3,8 @@ import ClipKeeperCore
 import SwiftUI
 
 /// Phiên vẽ tại chỗ trên vùng chọn (⌥⌘2): chuột vẽ nét / dời vùng, phím tắt, ô nhập chữ, thanh công cụ.
-/// Nét lưu theo toạ độ màn hình (điểm, gốc trên-trái) nên đổi/dời vùng chọn không làm nét dịch.
+/// Gắn với mọi màn hình cùng lúc; vùng chọn và nét theo toạ độ bàn làm việc (điểm, gốc trên-trái) nên đổi/dời vùng
+/// chọn, kể cả sang màn khác, không làm nét dịch. Thanh công cụ nằm ở màn chứa góc dưới-phải vùng chọn.
 /// `CaptureOverlayController` giữ tham chiếu mạnh (view chỉ giữ `mouseInterceptor` yếu).
 @MainActor
 final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextViewDelegate {
@@ -20,7 +21,11 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         static let editorBorder = NSColor.white.withAlphaComponent(0.55).cgColor
     }
 
-    let view: SelectionOverlayView
+    private let views: [SelectionOverlayView]
+    private let desktopBounds: CGRect
+    /// Vùng chọn hiện tại (toạ độ bàn làm việc) — controller giữ, đồng bộ xuống từng view.
+    private let selection: () -> CGRect?
+    private let moveSelection: (CGRect) -> Void
     let model: AnnotationToolbarModel
     private let prefs: Preferences
     private let onAction: (OverlayAction, [Annotation]) -> Void
@@ -37,9 +42,13 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
     private var isSpaceDown = false
     private var isToolbarSuppressed = false
 
-    init(view: SelectionOverlayView, prefs: Preferences,
+    init(views: [SelectionOverlayView], desktopBounds: CGRect, prefs: Preferences,
+         selection: @escaping () -> CGRect?, moveSelection: @escaping (CGRect) -> Void,
          onAction: @escaping (OverlayAction, [Annotation]) -> Void, onCancel: @escaping () -> Void) {
-        self.view = view
+        self.views = views
+        self.desktopBounds = desktopBounds
+        self.selection = selection
+        self.moveSelection = moveSelection
         self.prefs = prefs
         self.onAction = onAction
         self.onCancel = onCancel
@@ -54,16 +63,16 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         model.onCancel = { [weak self] in Task { @MainActor in self?.onCancel() } }
         model.onStyleChanged = { [weak self] in self?.styleChanged() }
         model.onWillChangeHistory = { [weak self] in self?.commitText() }
-        model.onDocumentChanged = { [weak self] in self?.view.needsDisplay = true }
-        view.addSubview(toolbar)
-        view.mouseInterceptor = self
-        view.annotationDrawer = { [weak self] _ in self?.drawAnnotations() }
-        view.onSelectionChanged = { [weak self] in self?.layoutToolbar() }
+        model.onDocumentChanged = { [weak self] in self?.redraw() }
+        for view in views {
+            view.mouseInterceptor = self
+            view.annotationDrawer = { [weak self, unowned view] _ in self?.drawAnnotations(in: view) }
+        }
         installKeyMonitor()
         layoutToolbar()
     }
 
-    /// Gỡ mọi thứ khỏi view; gọi trước khi đóng lớp phủ hoặc chuyển sang màn hình khác.
+    /// Gỡ mọi thứ khỏi các view; gọi trước khi đóng lớp phủ.
     func invalidate() {
         removeKeyMonitor()
         if let editor {
@@ -72,10 +81,24 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
             editor.removeFromSuperview()
         }
         toolbar.removeFromSuperview()
-        view.mouseInterceptor = nil
-        view.annotationDrawer = nil
-        view.onSelectionChanged = nil
-        view.needsDisplay = true
+        for view in views {
+            view.mouseInterceptor = nil
+            view.annotationDrawer = nil
+        }
+        redraw()
+    }
+
+    private func redraw() {
+        views.forEach { $0.needsDisplay = true }
+    }
+
+    /// View chứa điểm (toạ độ bàn làm việc); nil nếu điểm rơi vào khoảng trống giữa các màn.
+    private func view(at point: CGPoint) -> SelectionOverlayView? {
+        views.first { NSMouseInRect(local(point, in: $0), $0.bounds, true) }
+    }
+
+    private func local(_ point: CGPoint, in view: SelectionOverlayView) -> CGPoint {
+        CGPoint(x: point.x - view.desktopOrigin.x, y: point.y - view.desktopOrigin.y)
     }
 
     // MARK: - Vùng chọn
@@ -93,14 +116,34 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         layoutToolbar()
     }
 
+    /// Vùng chọn vừa đổi (kéo, đổi kích thước, dời) — thanh công cụ bám theo, có thể sang màn khác.
+    func selectionChanged() {
+        layoutToolbar()
+    }
+
     private func layoutToolbar() {
-        guard let selection = view.selection, !isToolbarSuppressed else {
+        guard let selection = selection(), !isToolbarSuppressed, let host = toolbarHost(for: selection) else {
             toolbar.isHidden = true
             return
         }
-        let origin = SelectionGeometry.toolbarOrigin(for: selection, toolbarSize: toolbarSize, within: view.bounds)
+        if toolbar.superview !== host { host.addSubview(toolbar) }
+        let localSelection = selection.offsetBy(dx: -host.desktopOrigin.x, dy: -host.desktopOrigin.y)
+        let origin = SelectionGeometry.toolbarOrigin(for: localSelection, toolbarSize: toolbarSize, within: host.bounds)
         toolbar.frame = CGRect(origin: origin, size: toolbarSize)
         toolbar.isHidden = false
+    }
+
+    /// Màn chứa góc dưới-phải vùng chọn (thanh công cụ căn phải dưới vùng chọn); góc đó rơi vào khoảng trống thì
+    /// màn có phần vùng chọn lớn nhất.
+    private func toolbarHost(for selection: CGRect) -> SelectionOverlayView? {
+        if let view = view(at: CGPoint(x: selection.maxX - 1, y: selection.maxY - 1)) { return view }
+        return views.max { lhs, rhs in
+            Self.area(selection.intersection(lhs.frameOnDesktop)) < Self.area(selection.intersection(rhs.frameOnDesktop))
+        }
+    }
+
+    private static func area(_ rect: CGRect) -> CGFloat {
+        rect.isNull ? 0 : rect.width * rect.height
     }
 
     // MARK: - Hành động
@@ -118,12 +161,15 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         if model.tool == .text { applyStyle(to: editor) } else { commitText() }
     }
 
-    private func drawAnnotations() {
+    /// Mỗi màn vẽ nét đã dời về toạ độ của nó, làm mờ lấy từ ảnh đóng băng của chính màn đó.
+    private func drawAnnotations(in view: SelectionOverlayView) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         var items = model.document.annotations
         if let draft { items.append(draft) }
+        let offset = CGVector(dx: -view.desktopOrigin.x, dy: -view.desktopOrigin.y)
         let frozen = view.screenFrozen
-        AnnotationRenderer.draw(items, in: ctx, source: frozen.image, sourceScale: frozen.scale)
+        AnnotationRenderer.draw(items.map { $0.translated(by: offset) }, in: ctx,
+                                source: frozen.image, sourceScale: frozen.scale)
     }
 
     // MARK: - Chuột (OverlayMouseInterceptor)
@@ -131,7 +177,7 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
     func mouseBegan(_ event: NSEvent, at point: CGPoint) -> Bool {
         // Click ra ngoài ô chữ đang mở → chốt chữ (cú click này không mở ô mới, xem `.text` dưới).
         commitText()
-        if isSpaceHeld, let selection = view.selection {
+        if isSpaceHeld, let selection = selection() {
             moveStart = (selection, point)
             NSCursor.closedHand.set()
             return true
@@ -151,12 +197,14 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
     func mouseDragged(_ event: NSEvent, to point: CGPoint) {
         if let moveStart {
             let delta = CGVector(dx: point.x - moveStart.point.x, dy: point.y - moveStart.point.y)
-            view.selection = SelectionGeometry.move(moveStart.rect, by: delta, within: view.bounds)
+            let moved = SelectionGeometry.move(moveStart.rect, by: delta, within: desktopBounds)
+            // Khung bao gồm cả khoảng trống không màn nào phủ: không cho dời trọn vào đó (mất dấu vùng chọn).
+            if views.contains(where: { $0.frameOnDesktop.intersects(moved) }) { moveSelection(moved) }
             return
         }
         guard let draft else { return }
         self.draft = draft.extended(to: point)
-        view.needsDisplay = true
+        redraw()
     }
 
     func mouseEnded(_ event: NSEvent, at point: CGPoint) {
@@ -169,7 +217,7 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         self.draft = nil
         let finished = draft.extended(to: point)
         if finished.isNegligible {
-            view.needsDisplay = true // click không kéo: bỏ nét
+            redraw() // click không kéo: bỏ nét
         } else {
             model.document.add(finished)
         }
@@ -191,6 +239,7 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
 
     /// NSTextView thật (TextKit 1) để bộ gõ tiếng Việt (Telex/VNI, chữ đánh dấu) hoạt động bình thường.
     private func openEditor(at point: CGPoint) {
+        guard let view = view(at: point) else { return }
         let textView = NSTextView(usingTextLayoutManager: false)
         textView.drawsBackground = false
         textView.isRichText = false
@@ -215,7 +264,8 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         textView.delegate = self
         let lineHeight = AnnotationRenderer.fontSize(for: model.width) * Style.lineHeightFactor
         // Click vào giữa dòng đầu cho tự nhiên.
-        textView.frame = CGRect(x: point.x, y: point.y - lineHeight / 2, width: Style.editorMinWidth, height: lineHeight)
+        let p = local(point, in: view)
+        textView.frame = CGRect(x: p.x, y: p.y - lineHeight / 2, width: Style.editorMinWidth, height: lineHeight)
         applyStyle(to: textView)
         view.addSubview(textView)
         editor = textView
@@ -251,10 +301,11 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
         editor = nil
         textCommitTimestamp = NSApp.currentEvent?.timestamp
         let text = textView.string
-        let origin = textOrigin(of: textView)
+        let view = textView.superview as? SelectionOverlayView
+        let origin = textOrigin(of: textView, in: view)
         textView.delegate = nil
         textView.removeFromSuperview()
-        if view.window?.firstResponder !== view { view.window?.makeFirstResponder(view) }
+        if let view, view.window?.firstResponder !== view { view.window?.makeFirstResponder(view) }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         model.document.add(Annotation(tool: .text, color: model.color, width: model.width,
                                       points: [origin], text: text))
@@ -262,9 +313,10 @@ final class AnnotationInteraction: NSObject, OverlayMouseInterceptor, NSTextView
 
     /// Gốc trên-trái cho AnnotationRenderer (baseline dòng đầu = gốc.y + ascent), lấy theo baseline thật của ô chữ
     /// để chữ không nhảy khi chốt.
-    private func textOrigin(of textView: NSTextView) -> CGPoint {
+    private func textOrigin(of textView: NSTextView, in view: SelectionOverlayView?) -> CGPoint {
         let inset = textView.textContainerOrigin
-        let topLeft = CGPoint(x: textView.frame.minX + inset.x, y: textView.frame.minY + inset.y)
+        let shift = view?.desktopOrigin ?? .zero
+        let topLeft = CGPoint(x: textView.frame.minX + inset.x + shift.x, y: textView.frame.minY + inset.y + shift.y)
         let font = NSFont.systemFont(ofSize: AnnotationRenderer.fontSize(for: model.width))
         guard let layout = textView.layoutManager, layout.numberOfGlyphs > 0 else { return topLeft }
         let fragment = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)

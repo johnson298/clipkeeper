@@ -4,9 +4,9 @@ import ClipKeeperCore
 /// View phủ một màn hình: vẽ ảnh đóng băng, làm tối ngoài vùng chọn, xử lý kéo chọn vùng.
 /// Hệ toạ độ: flipped, điểm tương đối so với khung màn hình (gốc trên-trái) — cùng hệ với `SelectionGeometry`.
 ///
-/// Điểm cắm cho Task 7/9: thêm subview (thanh công cụ) trực tiếp vào view này;
-/// `annotationDrawer` vẽ nét chú thích (đã clip theo vùng chọn); `mouseInterceptor` nhận chuột bấm trong vùng chọn.
-/// Hook chuột đầy đủ cho Task 7 (vẽ nét): điểm theo toạ độ view.
+/// Chế độ vẽ (⌥⌘2) cho vùng chọn vắt qua nhiều màn: `selectionLimit` là cả bàn làm việc (theo toạ độ view, có thể
+/// vượt `bounds`), `selection` có thể tràn ra ngoài view. `annotationDrawer` vẽ nét chú thích (đã clip theo vùng chọn);
+/// `mouseInterceptor` nhận chuột bấm trong vùng chọn, điểm theo toạ độ bàn làm việc (= điểm view + `desktopOrigin`).
 @MainActor
 protocol OverlayMouseInterceptor: AnyObject {
     /// true = đã nhận cú bấm (sẽ nhận tiếp dragged/ended), thay vì bắt đầu vùng chọn mới.
@@ -27,22 +27,26 @@ final class SelectionOverlayView: NSView {
 
     private let frozen: FrozenScreen
     private let mode: OverlayMode
+    /// Góc trên-trái màn hình này trên bàn làm việc (điểm).
+    let desktopOrigin: CGPoint
+    /// Vùng được phép kéo chọn (toạ độ view); mặc định chính màn hình này.
+    var selectionLimit: CGRect
+    /// Pixel/điểm cho nhãn kích thước — ảnh vắt qua màn khác độ nét xuất theo tỉ lệ khác màn này.
+    var outputScale: CGFloat {
+        didSet { needsDisplay = true }
+    }
     private let backdrop: NSImage
     private var dragOrigin: CGPoint?
     private var resizingHandle: SelectionHandle?
 
-    /// Chỉ màn hình đang kéo có selection; màn hình khác chỉ tối.
+    /// Chụp nhanh/chữ/cuộn: chỉ màn hình đang kéo có selection. Chế độ vẽ: mọi màn hiện phần của nó.
     var selection: CGRect? {
-        didSet {
-            needsDisplay = true
-            onSelectionChanged?()
-        }
+        didSet { needsDisplay = true }
     }
 
-    /// Gọi mỗi lần `selection` đổi (kéo, đổi kích thước, dời) — thanh công cụ bám theo.
-    var onSelectionChanged: (() -> Void)?
-
     var onSelectionBegan: ((SelectionOverlayView) -> Void)?
+    /// Chuột của chính view này vừa đổi `selection` (kéo, đổi kích thước) — để đồng bộ sang màn khác.
+    var onSelectionEdited: ((SelectionOverlayView) -> Void)?
     /// Gọi khi thả chuột; `rect` có thể chưa dùng được — bên nhận quyết định giữ hay bỏ.
     var onSelectionEnded: ((SelectionOverlayView, CGRect) -> Void)?
     var onCancel: (() -> Void)?
@@ -54,13 +58,19 @@ final class SelectionOverlayView: NSView {
     private var resizeStartRect: CGRect?
 
     var screenFrozen: FrozenScreen { frozen }
+    /// Khung màn hình này trên bàn làm việc.
+    var frameOnDesktop: CGRect { CGRect(origin: desktopOrigin, size: bounds.size) }
     private var showsHandles: Bool { mode == .annotate }
 
-    init(frozen: FrozenScreen, mode: OverlayMode) {
+    init(frozen: FrozenScreen, mode: OverlayMode, desktopOrigin: CGPoint = .zero) {
         self.frozen = frozen
         self.mode = mode
+        self.desktopOrigin = desktopOrigin
         self.backdrop = NSImage(cgImage: frozen.image, size: frozen.screen.frame.size)
-        super.init(frame: NSRect(origin: .zero, size: frozen.screen.frame.size))
+        let bounds = NSRect(origin: .zero, size: frozen.screen.frame.size)
+        selectionLimit = bounds
+        outputScale = frozen.scale
+        super.init(frame: bounds)
     }
 
     @available(*, unavailable)
@@ -86,7 +96,11 @@ final class SelectionOverlayView: NSView {
         border.lineWidth = 1
         border.stroke()
         if showsHandles { drawHandles(of: selection) }
-        drawSizeLabel(for: selection)
+        // Vắt qua nhiều màn: chỉ màn chứa góc trên-trái vẽ nhãn, tránh mỗi màn một nhãn.
+        if selection.minX >= bounds.minX, selection.minX < bounds.maxX,
+           selection.minY >= bounds.minY, selection.minY < bounds.maxY {
+            drawSizeLabel(for: selection)
+        }
     }
 
     private func drawAnnotations(in selection: CGRect) {
@@ -111,8 +125,8 @@ final class SelectionOverlayView: NSView {
 
     /// Nhãn "W × H" theo pixel, đặt ngoài vùng chọn ở góc trên-trái (không đủ chỗ thì vào trong).
     private func drawSizeLabel(for selection: CGRect) {
-        let w = Int((selection.width * frozen.scale).rounded())
-        let h = Int((selection.height * frozen.scale).rounded())
+        let w = Int((selection.width * outputScale).rounded())
+        let h = Int((selection.height * outputScale).rounded())
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -189,25 +203,26 @@ final class SelectionOverlayView: NSView {
                 resizeStartRect = selection
                 return
             }
-            if selection.contains(p), mouseInterceptor?.mouseBegan(event, at: p) == true {
+            if selection.contains(p), mouseInterceptor?.mouseBegan(event, at: desktopPoint(p)) == true {
                 isIntercepting = true
                 return
             }
         }
         onSelectionBegan?(self)
         dragOrigin = p
-        selection = CGRect(origin: p, size: .zero)
+        edit(CGRect(origin: p, size: .zero))
     }
 
     override func mouseDragged(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if isIntercepting {
-            mouseInterceptor?.mouseDragged(event, to: p)
+            mouseInterceptor?.mouseDragged(event, to: desktopPoint(p))
         } else if let handle = resizingHandle, let start = resizeStartRect {
             // Luôn resize từ rect lúc bắt đầu kéo để kéo vượt cạnh đối diện không bị lệch.
-            self.selection = SelectionGeometry.resize(start, handle: handle, to: p, within: bounds)
+            edit(SelectionGeometry.resize(start, handle: handle, to: p, within: selectionLimit))
         } else if let dragOrigin {
-            selection = SelectionGeometry.rect(from: dragOrigin, to: p, within: bounds)
+            // Kéo sang màn khác: AppKit vẫn gửi sự kiện cho view này, điểm nằm ngoài `bounds`.
+            edit(SelectionGeometry.rect(from: dragOrigin, to: p, within: selectionLimit))
         }
     }
 
@@ -215,7 +230,7 @@ final class SelectionOverlayView: NSView {
         defer { dragOrigin = nil; resizingHandle = nil; resizeStartRect = nil }
         if isIntercepting {
             isIntercepting = false
-            mouseInterceptor?.mouseEnded(event, at: convert(event.locationInWindow, from: nil))
+            mouseInterceptor?.mouseEnded(event, at: desktopPoint(convert(event.locationInWindow, from: nil)))
             return
         }
         guard dragOrigin != nil || resizingHandle != nil, let selection else { return }
@@ -231,6 +246,15 @@ final class SelectionOverlayView: NSView {
     }
 
     // MARK: - Hình học
+
+    private func edit(_ rect: CGRect) {
+        selection = rect
+        onSelectionEdited?(self)
+    }
+
+    private func desktopPoint(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: p.x + desktopOrigin.x, y: p.y + desktopOrigin.y)
+    }
 
     private func handleCenter(_ handle: SelectionHandle, of r: CGRect) -> CGPoint {
         switch handle {

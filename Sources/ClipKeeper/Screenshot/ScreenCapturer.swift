@@ -1,4 +1,5 @@
 import AppKit
+import ClipKeeperCore
 import CoreGraphics
 import ScreenCaptureKit
 
@@ -7,6 +8,21 @@ struct FrozenScreen {
     let screen: NSScreen
     let image: CGImage
     let scale: CGFloat
+}
+
+/// Mọi màn hình đóng băng đặt trên một bàn làm việc chung — vùng chọn ⌥⌘2 vắt qua nhiều màn.
+struct DesktopCapture {
+    let layout: DesktopLayout
+    let screens: [DesktopScreenImage]
+
+    init(_ frozen: [FrozenScreen]) {
+        layout = DesktopLayout(screenFrames: frozen.map(\.screen.frame))
+        screens = zip(frozen, layout.frames).map { DesktopScreenImage(image: $0.image, scale: $0.scale, frame: $1) }
+    }
+
+    func outputScale(for selection: CGRect) -> CGFloat {
+        DesktopComposer.outputScale(screens: screens, selection: selection)
+    }
 }
 
 enum ScreenCaptureError: LocalizedError {

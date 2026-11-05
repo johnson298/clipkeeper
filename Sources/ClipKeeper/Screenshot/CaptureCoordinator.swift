@@ -150,9 +150,10 @@ final class CaptureCoordinator {
         case let .region(frozen, rect, annotations):
             guard let cropped = compose(frozen, rect, annotations) else { return }
             regionFinished(cropped, mode: mode)
-        case let .action(action, frozen, rect, annotations):
-            guard let image = compose(frozen, rect, annotations) else { return }
-            perform(action, image: image, frozen: frozen, rect: rect)
+        case let .action(action, desktop, rect, annotations):
+            let image = DesktopComposer.compose(screens: desktop.screens, selection: rect, annotations: annotations)
+            guard let image = checkComposed(image) else { return }
+            perform(action, image: image, desktop: desktop, rect: rect)
         }
     }
 
@@ -182,9 +183,13 @@ final class CaptureCoordinator {
 
     /// Cắt vùng + vẽ nét (chưa watermark); lỗi thì báo và kết thúc phiên.
     private func compose(_ frozen: FrozenScreen, _ rect: CGRect, _ annotations: [Annotation]) -> CGImage? {
-        let image = ScreenshotComposer.compose(
+        checkComposed(ScreenshotComposer.compose(
             source: frozen.image, sourceScale: frozen.scale, selection: rect,
-            annotations: annotations, watermark: nil, watermarkImage: nil)
+            annotations: annotations, watermark: nil, watermarkImage: nil))
+    }
+
+    /// Ảnh ghép nil → báo lỗi và kết thúc phiên.
+    private func checkComposed(_ image: CGImage?) -> CGImage? {
         if image == nil {
             isCapturing = false
             reportFailure("Không cắt được vùng chọn", ScreenCaptureError.noImage)
@@ -203,7 +208,7 @@ final class CaptureCoordinator {
     }
 
     /// ⌥⌘2: copy/lưu/in đi qua watermark; ghim dùng ảnh thô, không vào lịch sử.
-    private func perform(_ action: OverlayAction, image: CGImage, frozen: FrozenScreen, rect: CGRect) {
+    private func perform(_ action: OverlayAction, image: CGImage, desktop: DesktopCapture, rect: CGRect) {
         switch action {
         case .copy:
             copyImage(image, successMessage: "Đã copy ảnh")
@@ -217,8 +222,7 @@ final class CaptureCoordinator {
                 output.print(output.finalize(image))
             }
         case .pin:
-            PinnedImageWindow.show(image, scale: frozen.scale,
-                                   at: PinGeometry.globalFrame(of: rect, inScreen: frozen.screen.frame))
+            PinnedImageWindow.show(image, scale: desktop.outputScale(for: rect), at: desktop.layout.globalFrame(of: rect))
             isCapturing = false
         }
     }

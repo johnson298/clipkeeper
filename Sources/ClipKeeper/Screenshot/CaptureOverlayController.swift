@@ -9,30 +9,34 @@ enum OverlayResult {
     case cancelled
     /// Vùng chọn: điểm, gốc trên-trái, theo khung màn hình của `FrozenScreen`.
     case region(FrozenScreen, CGRect, [Annotation])
-    case action(OverlayAction, FrozenScreen, CGRect, [Annotation])
+    /// ⌥⌘2: vùng chọn và nét theo toạ độ bàn làm việc của `DesktopCapture`, có thể vắt qua nhiều màn.
+    case action(OverlayAction, DesktopCapture, CGRect, [Annotation])
 }
 
 /// Mỗi màn hình một panel không kích hoạt app (giữ focus của app đang dùng) hiển thị ảnh đóng băng để kéo chọn vùng.
+/// Một cửa sổ không trải qua nhiều màn khi bật "Màn hình có Spaces riêng", nên ⌥⌘2 giữ một vùng chọn chung theo toạ độ
+/// bàn làm việc và đồng bộ phần của nó xuống từng panel; chế độ khác chọn trong một màn.
 @MainActor
 final class CaptureOverlayController {
     private let screens: [FrozenScreen]
+    private let desktop: DesktopCapture
     private let mode: OverlayMode
     private let prefs: Preferences
     private var panels: [KeyablePanel] = []
     private var views: [SelectionOverlayView] = []
     private var isFinished = false
-    /// Phiên vẽ (⌥⌘2) trên màn hình đang có vùng chọn — giữ mạnh vì view chỉ giữ `mouseInterceptor` yếu.
+    /// Phiên vẽ (⌥⌘2) trên mọi màn — giữ mạnh vì view chỉ giữ `mouseInterceptor` yếu.
     private var interaction: AnnotationInteraction?
+    /// Vùng chọn ⌥⌘2, toạ độ bàn làm việc.
+    private var desktopSelection: CGRect?
     /// Vùng chọn trước khi bắt đầu kéo vùng mới: click nhầm (không kéo) thì khôi phục, không mất vùng + nét đã vẽ.
-    private var previousSelection: (view: SelectionOverlayView, rect: CGRect)?
+    private var previousSelection: CGRect?
 
     var onFinish: (OverlayResult) -> Void = { _ in }
 
-    /// View của màn hình đang có vùng chọn — Task 7 gắn thanh công cụ vào đây.
-    var activeView: SelectionOverlayView? { views.first { $0.selection != nil } }
-
     init(screens: [FrozenScreen], mode: OverlayMode, prefs: Preferences) {
         self.screens = screens
+        desktop = DesktopCapture(screens)
         self.mode = mode
         self.prefs = prefs
     }
@@ -41,8 +45,8 @@ final class CaptureOverlayController {
         guard panels.isEmpty else { return }
         let mouse = NSEvent.mouseLocation
         let keyIndex = screens.firstIndex { NSMouseInRect(mouse, $0.screen.frame, false) } ?? 0
-        for frozen in screens {
-            let view = makeView(for: frozen)
+        for (frozen, frame) in zip(screens, desktop.layout.frames) {
+            let view = makeView(for: frozen, desktopFrame: frame)
             let panel = makePanel(for: frozen, content: view)
             views.append(view)
             panels.append(panel)
@@ -80,8 +84,15 @@ final class CaptureOverlayController {
 
     // MARK: - Dựng
 
-    private func makeView(for frozen: FrozenScreen) -> SelectionOverlayView {
-        let view = SelectionOverlayView(frozen: frozen, mode: mode)
+    private func makeView(for frozen: FrozenScreen, desktopFrame: CGRect) -> SelectionOverlayView {
+        guard mode == .annotate else { return configure(SelectionOverlayView(frozen: frozen, mode: mode)) }
+        let view = SelectionOverlayView(frozen: frozen, mode: mode, desktopOrigin: desktopFrame.origin)
+        view.selectionLimit = desktop.layout.bounds.offsetBy(dx: -desktopFrame.minX, dy: -desktopFrame.minY)
+        view.onSelectionEdited = { [weak self] edited in self?.selectionEdited(by: edited) }
+        return configure(view)
+    }
+
+    private func configure(_ view: SelectionOverlayView) -> SelectionOverlayView {
         view.onSelectionBegan = { [weak self] began in self?.selectionBegan(on: began) }
         view.onSelectionEnded = { [weak self] source, rect in self?.selectionEnded(on: source, rect: rect) }
         view.onCancel = { [weak self] in self?.finish(.cancelled) }
@@ -112,16 +123,18 @@ final class CaptureOverlayController {
     // MARK: - Hành vi sau khi thả chuột
 
     private func selectionBegan(on began: SelectionOverlayView) {
-        if mode == .annotate {
-            previousSelection = activeView.flatMap { view in view.selection.map { (view, $0) } }
-            interaction?.selectionDragBegan()
+        guard mode == .annotate else {
+            for other in views where other !== began { other.selection = nil }
+            return
         }
-        for other in views where other !== began { other.selection = nil }
+        previousSelection = desktopSelection
+        interaction?.selectionDragBegan()
     }
 
     private func selectionEnded(on view: SelectionOverlayView, rect: CGRect) {
         guard SelectionGeometry.isUsable(rect) else {
-            view.selection = nil // click không kéo: bỏ vùng, vẫn mở lớp phủ
+            // Click không kéo: bỏ vùng, vẫn mở lớp phủ.
+            if mode == .annotate { setDesktopSelection(nil) } else { view.selection = nil }
             restorePreviousSelection()
             return
         }
@@ -129,8 +142,25 @@ final class CaptureOverlayController {
         case .quick, .ocr, .scrolling:
             finish(.region(view.screenFrozen, rect, []))
         case .annotate:
-            attachInteraction(to: view)
+            attachInteraction()
         }
+    }
+
+    // MARK: - Vùng chọn chung (⌥⌘2)
+
+    private func selectionEdited(by view: SelectionOverlayView) {
+        setDesktopSelection(view.selection?.offsetBy(dx: view.desktopOrigin.x, dy: view.desktopOrigin.y))
+    }
+
+    /// Đặt vùng chọn chung và đưa phần của nó (toạ độ từng view) xuống mọi màn.
+    private func setDesktopSelection(_ rect: CGRect?) {
+        desktopSelection = rect
+        let scale = rect.map(desktop.outputScale(for:))
+        for view in views {
+            view.selection = rect?.offsetBy(dx: -view.desktopOrigin.x, dy: -view.desktopOrigin.y)
+            if let scale { view.outputScale = scale }
+        }
+        interaction?.selectionChanged()
     }
 
     // MARK: - Vẽ tại chỗ (⌥⌘2)
@@ -138,23 +168,24 @@ final class CaptureOverlayController {
     private func restorePreviousSelection() {
         guard mode == .annotate, let previous = previousSelection else { return }
         previousSelection = nil
-        previous.view.selection = previous.rect
+        setDesktopSelection(previous)
         interaction?.selectionDidSettle()
     }
 
-    /// Thả chuột lần đầu → mở thanh công cụ; kéo lại trên cùng màn hình giữ nét; sang màn hình khác thì phiên mới.
-    private func attachInteraction(to view: SelectionOverlayView) {
+    /// Thả chuột lần đầu → mở thanh công cụ; kéo vùng mới (ở bất kỳ màn nào) giữ nguyên nét đã vẽ.
+    private func attachInteraction() {
         previousSelection = nil
-        if let interaction, interaction.view === view {
+        if let interaction {
             interaction.selectionDidSettle()
             return
         }
-        interaction?.invalidate()
         interaction = AnnotationInteraction(
-            view: view, prefs: prefs,
-            onAction: { [weak self, weak view] action, annotations in
-                guard let self, let view, let selection = view.selection else { return }
-                self.finish(.action(action, view.screenFrozen, selection, annotations))
+            views: views, desktopBounds: desktop.layout.bounds, prefs: prefs,
+            selection: { [weak self] in self?.desktopSelection },
+            moveSelection: { [weak self] rect in self?.setDesktopSelection(rect) },
+            onAction: { [weak self] action, annotations in
+                guard let self, let selection = desktopSelection else { return }
+                finish(.action(action, desktop, selection, annotations))
             },
             onCancel: { [weak self] in self?.finish(.cancelled) }
         )
