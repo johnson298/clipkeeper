@@ -163,8 +163,8 @@ public struct RecordingEdit: Equatable, Sendable {
         pieces.reduce(0) { $0 + $1.outputDuration }
     }
 
-    /// Rỗng khi thời lượng xuất < `minimumDuration`.
-    public var isEmpty: Bool { outputDuration < Self.minimumDuration }
+    /// Rỗng khi thời lượng xuất < `minimumDuration` (có dung sai cho sai số số thực).
+    public var isEmpty: Bool { outputDuration < Self.minimumDuration - 1e-9 }
 
     /// Thời điểm trên bản xuất của một mốc trên bản thô; nil nếu mốc bị cắt/xoá.
     public func outputTime(forSource time: Double) -> Double? {

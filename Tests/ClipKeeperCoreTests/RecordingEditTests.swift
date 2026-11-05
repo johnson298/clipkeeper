@@ -92,4 +92,56 @@ struct RecordingEditTests {
         #expect(edit.crop == nil)
         #expect(edit.outputSize == CGSize(width: 1920, height: 1080))
     }
+
+    @Test("trim tối thiểu không bị coi là rỗng")
+    func minimumTrimIsNotEmpty() {
+        var edit = fresh()
+        edit.setTrim(start: 5, end: 5.01)
+        #expect(edit.isEmpty == false)
+    }
+
+    @Test("đoạn mới thừa hưởng trạng thái xoá và tốc độ")
+    func splitInheritsState() {
+        var edit = fresh()
+        edit.setSpeed(.quadruple, segmentAt: 0)
+        edit.setRemoved(true, segmentAt: 0)
+        edit.split(at: 4)
+        #expect(edit.segments.count == 2)
+        #expect(edit.segments.allSatisfy { $0.isRemoved && $0.speed == .quadruple })
+    }
+
+    @Test("split bị từ chối ngoài vùng trim và ở cuối clip")
+    func splitRejectedOutsideTrimAndAtEnd() {
+        var edit = fresh()
+        edit.setTrim(start: 2, end: 8)
+        let before = edit.split(at: 1)
+        let after = edit.split(at: 9)
+        let atEnd = edit.split(at: 10)
+        #expect(before == false)
+        #expect(after == false)
+        #expect(atEnd == false)
+        #expect(edit.segments.count == 1)
+    }
+
+    @Test("sourceTime(forOutput:) kẹp ở cuối và đúng tại ranh giới mảnh")
+    func sourceTimeBeyondEndAndAtBoundary() {
+        var edit = fresh()
+        edit.split(at: 3)
+        edit.split(at: 6)
+        edit.setRemoved(true, segmentAt: 1)
+        #expect(near(edit.sourceTime(forOutput: 100), 10))
+        #expect(near(edit.sourceTime(forOutput: 3), 6))
+        #expect(near(edit.sourceTime(forOutput: -1), 0))
+    }
+
+    @Test("outputTime tại ranh giới đoạn bị xoá")
+    func outputTimeAtRemovedBoundary() {
+        var edit = fresh()
+        edit.split(at: 3)
+        edit.split(at: 6)
+        edit.setRemoved(true, segmentAt: 1)
+        #expect(near(edit.outputTime(forSource: 3 - 1e-6), 3 - 1e-6))
+        #expect(edit.outputTime(forSource: 3) == nil)
+        #expect(near(edit.outputTime(forSource: 6), 3))
+    }
 }
