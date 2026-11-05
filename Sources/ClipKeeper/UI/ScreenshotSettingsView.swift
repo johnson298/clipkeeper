@@ -26,7 +26,7 @@ struct ScreenshotSettings: View {
             Section("Watermark") {
                 Toggle("Đóng watermark lên ảnh chụp", isOn: $prefs.watermark.isEnabled)
                 if prefs.watermark.isEnabled {
-                    TextField("Chữ", text: $prefs.watermark.text, prompt: Text("© ClipKeeper"))
+                    TextField("Chữ", text: $prefs.watermark.text, prompt: Text("© Keeper"))
                     LabeledContent("Logo") {
                         HStack {
                             Text(logoName).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)

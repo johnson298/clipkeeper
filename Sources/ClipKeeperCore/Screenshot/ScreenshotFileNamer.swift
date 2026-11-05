@@ -1,6 +1,6 @@
 import Foundation
 
-/// Đặt tên file ảnh chụp theo kiểu macOS: "ClipKeeper 2026-10-28 at 14.03.22.png" (đuôi file đổi được cho video).
+/// Đặt tên file ảnh chụp theo kiểu macOS: "Keeper 2026-10-28 at 14.03.22.png" (đuôi file đổi được cho video).
 public enum ScreenshotFileNamer {
     /// Tên file cho thời điểm `date` theo múi giờ `timeZone`.
     public static func fileName(for date: Date, timeZone: TimeZone = .current, fileExtension: String = "png") -> String {
@@ -25,6 +25,6 @@ public enum ScreenshotFileNamer {
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        return "ClipKeeper \(formatter.string(from: date))"
+        return "Keeper \(formatter.string(from: date))"
     }
 }

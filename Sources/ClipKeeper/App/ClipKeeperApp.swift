@@ -18,7 +18,7 @@ struct ClipKeeperApp: App {
     private var menuBarSymbol: String {
         if model.stackController.isActive { return "square.stack.3d.up.fill" }
         if model.prefs.isPaused { return "pause.circle" }
-        return "doc.on.clipboard"
+        return "rectangle.stack"
     }
 }
 
@@ -64,7 +64,7 @@ struct MenuBarContent: View {
         Divider()
         Button("Cài đặt…") { model.showSettings() }
             .keyboardShortcut(",")
-        Button("Thoát ClipKeeper") { NSApp.terminate(nil) }
+        Button("Thoát Keeper") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

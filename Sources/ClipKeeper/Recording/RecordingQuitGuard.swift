@@ -1,7 +1,7 @@
 import AppKit
 import OSLog
 
-/// Hỏi trước khi thoát app (menu "Thoát ClipKeeper", ⌘Q, đăng xuất / khởi động lại) khi còn video chưa lưu trong
+/// Hỏi trước khi thoát app (menu "Thoát Keeper", ⌘Q, đăng xuất / khởi động lại) khi còn video chưa lưu trong
 /// cửa sổ xem lại hoặc đang quay. Đồng ý → bỏ các video đó như "Bỏ" / "Huỷ bản quay" (huỷ xuất dở để bộ xuất xoá
 /// file tạm, xoá bản thô, dừng luồng quay) rồi mới thoát.
 @MainActor

@@ -193,7 +193,7 @@ public enum CapturePolicy {
 
 extension CapturePolicy {
     /// Clip ảnh do chính app tạo (ảnh chụp màn hình) — băm từ PNG giống hệt ảnh copy thường để chống trùng.
-    public static func imageClip(png: Data, size: CGSize, sourceAppName: String = "ClipKeeper") -> CapturedClip {
+    public static func imageClip(png: Data, size: CGSize, sourceAppName: String = "Keeper") -> CapturedClip {
         let snapshot = PasteboardSnapshot(types: [PasteboardTypes.png], png: png, imageSize: size, sourceAppName: sourceAppName)
         return make(snapshot, kind: .image, text: "", png: png, hashSource: png)
     }

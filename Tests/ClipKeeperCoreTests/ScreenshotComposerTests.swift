@@ -264,7 +264,7 @@ struct ScreenshotComposerTests {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!
         let date = try #require(cal.date(from: comps))
-        #expect(ScreenshotFileNamer.fileName(for: date, timeZone: cal.timeZone) == "ClipKeeper 2026-10-28 at 14.03.22.png")
+        #expect(ScreenshotFileNamer.fileName(for: date, timeZone: cal.timeZone) == "Keeper 2026-10-28 at 14.03.22.png")
     }
 
     @Test func uniqueURLAppendsCounter() throws {
@@ -316,6 +316,6 @@ struct ScreenshotComposerTests {
         #expect(clip.kind == .image)
         #expect(clip.png == png)
         #expect(clip.imageSize == size)
-        #expect(clip.sourceAppName == "ClipKeeper")
+        #expect(clip.sourceAppName == "Keeper")
     }
 }

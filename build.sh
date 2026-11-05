@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Build ClipKeeper.app — gói SwiftPM executable thành ứng dụng macOS chạy được.
+# Build Keeper.app — gói SwiftPM executable thành ứng dụng macOS chạy được.
 #
-#   ./build.sh           # build + đóng gói vào ./ClipKeeper.app
+#   ./build.sh           # build + đóng gói vào ./Keeper.app
 #   ./build.sh --open    # build + đóng gói + mở app
 #   ./build.sh --install # build + đóng gói + chép vào /Applications
 #   ./build.sh --release # build + đóng gói + nén dist/<App>-<version>.zip để đăng GitHub Releases
@@ -11,10 +11,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-APP_NAME="ClipKeeper"
+# Tên hiển thị (tên .app) khác tên executable SwiftPM; bundle ID giữ nguyên nên quyền và dữ liệu cũ không đổi.
+APP_NAME="Keeper"
+EXEC_NAME="ClipKeeper"
 APP="${APP_NAME}.app"
 BUILD_CONFIG="release"
-BIN_PATH=".build/${BUILD_CONFIG}/${APP_NAME}"
+BIN_PATH=".build/${BUILD_CONFIG}/${EXEC_NAME}"
 
 OPEN=false
 INSTALL=false
@@ -66,7 +68,7 @@ rm -rf "${APP}"
 mkdir -p "${APP}/Contents/MacOS"
 mkdir -p "${APP}/Contents/Resources"
 
-cp "${BIN_PATH}" "${APP}/Contents/MacOS/${APP_NAME}"
+cp "${BIN_PATH}" "${APP}/Contents/MacOS/${EXEC_NAME}"
 cp "Resources/Info.plist" "${APP}/Contents/Info.plist"
 if [[ -n "${ICNS}" ]]; then
   cp "${ICNS}" "${APP}/Contents/Resources/AppIcon.icns"
@@ -107,15 +109,18 @@ fi
 
 if [[ "${INSTALL}" == true ]]; then
   echo "==> Chép vào /Applications…"
-  osascript -e 'quit app "ClipKeeper"' >/dev/null 2>&1 || true
+  BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "${APP}/Contents/Info.plist")"
+  osascript -e "quit app id \"${BUNDLE_ID}\"" >/dev/null 2>&1 || true
   rm -rf "/Applications/${APP}"
+  # Bản cũ tên ClipKeeper.app cùng bundle ID: bỏ đi để không có hai app trùng.
+  rm -rf "/Applications/ClipKeeper.app"
   cp -R "${APP}" "/Applications/${APP}"
   echo "   Đã cài: /Applications/${APP}"
 fi
 
 if [[ "${OPEN}" == true ]]; then
   echo "==> Mở app…"
-  pkill -x "${APP_NAME}" >/dev/null 2>&1 && sleep 1 || true
+  pkill -x "${EXEC_NAME}" >/dev/null 2>&1 && sleep 1 || true
   if [[ "${INSTALL}" == true ]]; then
     open "/Applications/${APP}"
   else

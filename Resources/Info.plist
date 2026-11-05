@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>ClipKeeper</string>
+	<string>Keeper</string>
 	<key>CFBundleExecutable</key>
 	<string>ClipKeeper</string>
 	<key>CFBundleIconFile</key>
@@ -11,7 +11,7 @@
 	<key>CFBundleIdentifier</key>
 	<string>com.laivanson.clipkeeper</string>
 	<key>CFBundleName</key>
-	<string>ClipKeeper</string>
+	<string>Keeper</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -24,15 +24,15 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Keeper hiện khung camera quay mặt bạn trong video quay màn hình.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>ClipKeeper — quản lý clipboard cá nhân</string>
+	<string>Keeper — clipboard, chụp và quay màn hình</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Keeper thu tiếng mic khi bạn quay màn hình có thuyết minh.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>ClipKeeper thu tiếng mic khi bạn quay màn hình có thuyết minh.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>ClipKeeper hiện khung camera quay mặt bạn trong video quay màn hình.</string>
 </dict>
 </plist>

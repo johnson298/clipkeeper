@@ -1,7 +1,10 @@
-# ClipKeeper
+# Keeper
 
-Clipboard manager macOS native (SwiftUI + AppKit), chạy **local** trên menu bar, dùng cá nhân —
-thay thế CleanClip (trả phí). Dữ liệu chỉ nằm trên máy, không sync, không mạng.
+Clipboard, chụp màn hình và quay màn hình cho macOS — native (SwiftUI + AppKit), chạy **local** trên menu bar,
+dùng cá nhân. Dữ liệu chỉ nằm trên máy, không sync, không mạng.
+
+> Trước đây tên là **ClipKeeper**. Chỉ đổi tên hiển thị: bundle ID, thư mục dữ liệu, thư mục lưu mặc định
+> (`~/Pictures/ClipKeeper`, `~/Movies/ClipKeeper`) và tên trong code giữ nguyên, nên quyền đã cấp và lịch sử không mất.
 
 ## Tính năng
 
@@ -44,7 +47,7 @@ Không có chứng chỉ → ký ad-hoc, có thể phải cấp lại quyền sa
 
 ## Quyền Accessibility (cần để tự paste)
 
-Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Accessibility → bật ClipKeeper**
+Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Accessibility → bật Keeper**
 (hoặc Cài đặt → tab Quyền). Không có quyền: chọn mục vẫn copy vào clipboard, bạn tự bấm ⌘V; Paste Stack dùng ⌥⌘V.
 
 "Mở cùng macOS" chỉ hoạt động khi app nằm trong `/Applications` (`./build.sh --install`).
@@ -52,7 +55,7 @@ Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings �
 ## Quyền Ghi màn hình (cần để chụp màn hình)
 
 Lần đầu chụp, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Screen & System Audio Recording →
-bật ClipKeeper** (hoặc Cài đặt → tab Quyền), rồi mở lại app nếu macOS yêu cầu. Không có quyền: các phím ⌥⌘1…7 không chụp/quay được.
+bật Keeper** (hoặc Cài đặt → tab Quyền), rồi mở lại app nếu macOS yêu cầu. Không có quyền: các phím ⌥⌘1…7 không chụp/quay được.
 
 Quay màn hình còn dùng **Micro** và **Camera** — macOS chỉ hỏi khi bạn bật mic (menu Âm thanh) hoặc camera (menu Camera) trên thanh chuẩn bị quay lần đầu.
 Bị từ chối thì nút tự tắt, có nút mở đúng trang System Settings (hoặc Cài đặt → tab Quyền).
@@ -149,7 +152,7 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] Mở lại ⌥⌘2 → nhớ công cụ/màu/độ dày lần trước.
 - [ ] ⌥⌘3 rê qua các cửa sổ → khung xanh + nhãn tên app đúng cửa sổ trên cùng dưới con trỏ (thử cả màn hình phụ).
 - [ ] ⌥⌘3 click Safari → ⌘V ra ảnh cửa sổ không bóng, không lẫn lớp phủ; click vào nền (chỗ không có cửa sổ) → ảnh cả màn hình đó; Esc huỷ.
-- [ ] Cài đặt → Chụp màn hình → bật watermark chữ "© ClipKeeper" góc dưới phải (xem trước đổi theo) → ⌥⌘5 → ảnh có watermark; tắt → không có; ghép ảnh/ghim/OCR không có watermark.
+- [ ] Cài đặt → Chụp màn hình → bật watermark chữ "© Keeper" góc dưới phải (xem trước đổi theo) → ⌥⌘5 → ảnh có watermark; tắt → không có; ghép ảnh/ghim/OCR không có watermark.
 - [ ] Cài đặt → Chụp màn hình → "Chọn…" thư mục, "Mở" mở Finder; chọn logo PNG, "Xoá" bỏ logo.
 - [ ] ⌥⌘1 → toast "Đã copy ảnh màn hình", ⌘V ra đúng màn hình đang có con trỏ (thử con trỏ sát mép trên màn hình phụ).
 - [ ] Thu hồi quyền Ghi màn hình (Cài đặt hệ thống → Quyền riêng tư) → ⌥⌘5 → toast "Cần quyền Ghi màn hình" + nút "Mở cài đặt" mở đúng trang; không hiện lớp phủ đen.
@@ -174,9 +177,9 @@ CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
 - [ ] Đóng cửa sổ xem lại khi chưa lưu → "Bỏ video vừa quay?"; Bỏ → cửa sổ đóng, app không thoát; Huỷ → giữ cửa sổ.
 - [ ] macOS 14: ⌥⌘7 → toast "Quay màn hình cần macOS 15 trở lên".
 - [ ] Menu thanh trạng thái → Chụp màn hình → "Quay màn hình (⌥⌘7)" mở thanh chuẩn bị như phím tắt. macOS 14: Cài đặt không có tab "Quay màn hình", tab Quyền không có Micro/Camera.
-- [ ] Còn cửa sổ xem lại chưa lưu (hoặc đang quay / đang lưu dở) → "Thoát ClipKeeper" → hỏi "Còn video chưa lưu"; Huỷ → app chạy tiếp; Thoát → app thoát, thư mục lưu không còn file ẩn `.ClipKeeper…`, `~/Library/Caches/ClipKeeper/Recordings` không còn bản thô.
+- [ ] Còn cửa sổ xem lại chưa lưu (hoặc đang quay / đang lưu dở) → "Thoát Keeper" → hỏi "Còn video chưa lưu"; Huỷ → app chạy tiếp; Thoát → app thoát, thư mục lưu không còn file ẩn `.ClipKeeper…`, `~/Library/Caches/ClipKeeper/Recordings` không còn bản thô.
 - [ ] Quay toàn màn hình 5K (hoặc vùng rộng > 4096 px) → lưu MP4 → video giữ nguyên độ phân giải (HEVC).
-- [ ] Để OhMyShot (hoặc app khác giữ ⌥⌘1…5) chạy → mở ClipKeeper: phím nào hoạt động thì đúng một app phản hồi (không chụp đôi); Cài đặt → Phím tắt → "Khôi phục mặc định" báo "… đang bị app khác giữ" cho các phím trùng; đổi sang tổ hợp khác → hoạt động.
+- [ ] Để OhMyShot (hoặc app khác giữ ⌥⌘1…5) chạy → mở Keeper: phím nào hoạt động thì đúng một app phản hồi (không chụp đôi); Cài đặt → Phím tắt → "Khôi phục mặc định" báo "… đang bị app khác giữ" cho các phím trùng; đổi sang tổ hợp khác → hoạt động.
 
 ## Cấu trúc
 

@@ -90,7 +90,7 @@ final class AppModel {
             Task { try? await Task.sleep(for: .milliseconds(500)); togglePanel() }
         }
         #endif
-        if let storageWarning { showAlert(title: "ClipKeeper", message: storageWarning) }
+        if let storageWarning { showAlert(title: "Keeper", message: storageWarning) }
     }
 
     /// Đăng ký lại mọi phím tắt. Trả về các hành động không đăng ký được (bị app khác giữ).
@@ -246,7 +246,7 @@ final class AppModel {
             break
         case .copiedNeedsPermission:
             ToastCenter.shared.show(
-                "Đã copy — bấm ⌘V để dán. Cấp quyền Accessibility để ClipKeeper tự paste.",
+                "Đã copy — bấm ⌘V để dán. Cấp quyền Accessibility để Keeper tự paste.",
                 symbol: "hand.raised.fill",
                 actionTitle: "Cấp quyền"
             ) { PasteService.openAccessibilitySettings() }

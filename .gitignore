@@ -3,6 +3,7 @@
 *.icns
 AppIcon.iconset/
 ClipKeeper.app/
+Keeper.app/
 *.xcodeproj/
 .swiftpm/
 .superpowers/

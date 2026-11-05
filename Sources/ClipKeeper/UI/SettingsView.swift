@@ -55,7 +55,7 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Mở ClipKeeper cùng macOS", isOn: $launchAtLogin)
+                Toggle("Mở Keeper cùng macOS", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
                 if let launchError {
                     Text(launchError).font(.caption).foregroundStyle(.red)
@@ -336,8 +336,8 @@ private struct PermissionSettings: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Accessibility").font(.headline)
                         Text(trusted
-                            ? "Đã cấp. ClipKeeper có thể tự paste và theo dõi ⌘V cho Paste Stack."
-                            : "Chưa cấp. Không có quyền này, ClipKeeper chỉ copy vào clipboard — bạn phải tự bấm ⌘V.")
+                            ? "Đã cấp. Keeper có thể tự paste và theo dõi ⌘V cho Paste Stack."
+                            : "Chưa cấp. Không có quyền này, Keeper chỉ copy vào clipboard — bạn phải tự bấm ⌘V.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -349,7 +349,7 @@ private struct PermissionSettings: View {
                     }
                 }
             } footer: {
-                Text("System Settings → Privacy & Security → Accessibility → bật ClipKeeper.")
+                Text("System Settings → Privacy & Security → Accessibility → bật Keeper.")
             }
             Section {
                 HStack(spacing: 12) {
@@ -359,8 +359,8 @@ private struct PermissionSettings: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Ghi màn hình").font(.headline)
                         Text(canRecordScreen
-                            ? "Đã cấp. ClipKeeper có thể chụp màn hình."
-                            : "Chưa cấp. Không có quyền này, ClipKeeper không chụp được màn hình.")
+                            ? "Đã cấp. Keeper có thể chụp màn hình."
+                            : "Chưa cấp. Không có quyền này, Keeper không chụp được màn hình.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -372,20 +372,20 @@ private struct PermissionSettings: View {
                     }
                 }
             } footer: {
-                Text("System Settings → Privacy & Security → Screen & System Audio Recording → bật ClipKeeper. Có thể cần mở lại app sau khi cấp.")
+                Text("System Settings → Privacy & Security → Screen & System Audio Recording → bật Keeper. Có thể cần mở lại app sau khi cấp.")
             }
             // Micro / camera chỉ dùng khi quay màn hình (macOS 15+).
             if SettingsTabs.isRecordingSupported {
                 mediaSection(
                     .microphone, title: "Micro", granted: canUseMicrophone,
-                    grantedText: "Đã cấp. ClipKeeper có thể thu tiếng mic khi quay màn hình.",
+                    grantedText: "Đã cấp. Keeper có thể thu tiếng mic khi quay màn hình.",
                     deniedText: "Chưa cấp. Không có quyền này, video quay không có tiếng mic.",
-                    footer: "System Settings → Privacy & Security → Microphone → bật ClipKeeper.")
+                    footer: "System Settings → Privacy & Security → Microphone → bật Keeper.")
                 mediaSection(
                     .camera, title: "Camera", granted: canUseCamera,
-                    grantedText: "Đã cấp. ClipKeeper có thể hiện khung camera khi quay màn hình.",
-                    deniedText: "Chưa cấp. Không có quyền này, ClipKeeper không hiện được khung camera.",
-                    footer: "System Settings → Privacy & Security → Camera → bật ClipKeeper.")
+                    grantedText: "Đã cấp. Keeper có thể hiện khung camera khi quay màn hình.",
+                    deniedText: "Chưa cấp. Không có quyền này, Keeper không hiện được khung camera.",
+                    footer: "System Settings → Privacy & Security → Camera → bật Keeper.")
             }
         }
         .formStyle(.grouped)
