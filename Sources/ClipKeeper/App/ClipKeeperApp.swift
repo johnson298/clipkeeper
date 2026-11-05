@@ -47,7 +47,7 @@ struct MenuBarContent: View {
     }
 
     private static let captureActions: [HotkeyAction] = [
-        .captureScreen, .captureRegion, .captureWindow, .captureText, .quickCapture, .scrollingCapture,
+        .captureScreen, .captureRegion, .captureWindow, .captureText, .quickCapture, .scrollingCapture, .recordScreen,
     ]
 
     var body: some View {
