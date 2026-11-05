@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class ToastCenter {
     static let shared = ToastCenter()
-    private static let duration: Duration = .seconds(4)
+    private static let duration: Duration = .seconds(2.5)
 
     private var panel: KeyablePanel?
     private var hideTask: Task<Void, Never>?
