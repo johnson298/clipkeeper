@@ -13,6 +13,9 @@ final class CaptureCoordinator {
     private var overlay: CaptureOverlayController?
     private var windowPicker: WindowPickerController?
     private var scrollSession: ScrollCaptureSession?
+    /// `RecordingCoordinator` (macOS 15+), tạo khi bấm ⌥⌘7 lần đầu. Lưu kiểu `AnyObject` vì thuộc tính lưu trữ
+    /// không gắn được `@available`.
+    private var recordingStorage: AnyObject?
 
     init(output: ScreenshotOutput, prefs: Preferences, hotkeys: HotkeyCenter) {
         self.output = output
@@ -21,18 +24,17 @@ final class CaptureCoordinator {
         PinnedImageWindow.output = output
     }
 
-    /// Đang có lớp phủ / phiên cuộn / đang chụp.
-    var isBusy: Bool { isCapturing }
+    /// Đang có lớp phủ / phiên cuộn / đang chụp / phiên quay (từ thanh chuẩn bị tới khi chốt file).
+    var isBusy: Bool { isCapturing || isRecordingActive }
+
+    private var isRecordingActive: Bool {
+        guard #available(macOS 15, *), let recording = recordingStorage as? RecordingCoordinator else { return false }
+        return recording.isActive
+    }
 
     func run(_ action: HotkeyAction) {
-        guard !isBusy else { return }
-        guard ScreenCapturer.hasPermission else {
-            ScreenCapturer.requestPermission()
-            ToastCenter.shared.show(
-                "Cần quyền Ghi màn hình", symbol: "hand.raised.fill", actionTitle: "Mở cài đặt"
-            ) { ScreenCapturer.openPermissionSettings() }
-            return
-        }
+        if action == .recordScreen { return runRecording() }
+        guard !isBusy, ensureScreenPermission() else { return }
         switch action {
         case .captureScreen: captureFullScreen()
         case .captureRegion: startOverlay(mode: .annotate)
@@ -40,18 +42,51 @@ final class CaptureCoordinator {
         case .captureText: startOverlay(mode: .ocr)
         case .captureWindow: startWindowPicker()
         case .scrollingCapture: startOverlay(mode: .scrolling)
-        case .recordScreen:
-            guard #available(macOS 15, *) else {
-                ToastCenter.shared.show("Quay màn hình cần macOS 15 trở lên", symbol: "exclamationmark.triangle.fill")
-                return
-            }
-            startRecording()
         default: break
         }
     }
 
-    /// Bắt đầu quay màn hình. Task 7 điền phần thân.
-    private func startRecording() {}
+    /// Thiếu quyền Ghi màn hình → xin quyền + toast mở cài đặt, trả false.
+    private func ensureScreenPermission() -> Bool {
+        guard ScreenCapturer.hasPermission else {
+            ScreenCapturer.requestPermission()
+            ToastCenter.shared.show(
+                "Cần quyền Ghi màn hình", symbol: "hand.raised.fill", actionTitle: "Mở cài đặt"
+            ) { ScreenCapturer.openPermissionSettings() }
+            return false
+        }
+        return true
+    }
+
+    // MARK: - Quay màn hình (⌥⌘7)
+
+    /// Kiểm tra macOS 15 trước quyền Ghi màn hình. Phiên quay đang chạy thì ⌥⌘7 luôn tới nó (dừng / huỷ chuẩn bị),
+    /// không bị `isBusy` chặn; lúc đó ⌥⌘1–6 bị bỏ qua vì `isBusy`.
+    private func runRecording() {
+        guard #available(macOS 15, *) else {
+            ToastCenter.shared.show("Quay màn hình cần macOS 15 trở lên", symbol: "exclamationmark.triangle.fill")
+            return
+        }
+        if let active = recordingStorage as? RecordingCoordinator, active.isActive {
+            active.toggle()
+            return
+        }
+        guard !isBusy, ensureScreenPermission() else { return }
+        recordingCoordinator().toggle()
+    }
+
+    @available(macOS 15, *)
+    private func recordingCoordinator() -> RecordingCoordinator {
+        if let existing = recordingStorage as? RecordingCoordinator { return existing }
+        let coordinator = RecordingCoordinator(prefs: prefs, hotkeys: hotkeys) { url in
+            // Tạm thời cho Task 7: Task 8 thay bằng mở cửa sổ xem lại (RecordingReviewController).
+            ToastCenter.shared.show("Đã quay xong", symbol: "checkmark.circle.fill", actionTitle: "Mở") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        recordingStorage = coordinator
+        return coordinator
+    }
 
     private func captureFullScreen() {
         isCapturing = true

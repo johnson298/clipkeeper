@@ -1,7 +1,9 @@
 import AppKit
 import ClipKeeperCore
 
-enum OverlayMode { case annotate, quick, ocr, scrolling }
+/// `recordRegion`: kéo chọn vùng quay có tay nắm, chốt bằng ↩ hoặc `confirmSelection()`.
+/// `recordScreen`: màn hình dưới chuột sáng lên, click để quay nguyên màn đó.
+enum OverlayMode { case annotate, quick, ocr, scrolling, recordRegion, recordScreen }
 
 enum OverlayAction { case copy, save, print, pin }
 
@@ -31,6 +33,8 @@ final class CaptureOverlayController {
     private var desktopSelection: CGRect?
     /// Vùng chọn trước khi bắt đầu kéo vùng mới: click nhầm (không kéo) thì khôi phục, không mất vùng + nét đã vẽ.
     private var previousSelection: CGRect?
+    /// Như `previousSelection` cho chọn vùng quay (một màn): click nhầm thì trả lại vùng cũ.
+    private var previousRegion: (view: SelectionOverlayView, rect: CGRect)?
 
     var onFinish: (OverlayResult) -> Void = { _ in }
 
@@ -57,6 +61,20 @@ final class CaptureOverlayController {
         guard panels.indices.contains(keyIndex) else { return }
         panels[keyIndex].makeKeyAndOrderFront(nil)
         panels[keyIndex].makeFirstResponder(views[keyIndex])
+        if mode == .recordScreen { highlightScreen(views[keyIndex]) }
+    }
+
+    /// Chốt vùng quay đang chọn (`.recordRegion`) hoặc màn hình đang sáng (`.recordScreen`) — cho nút "Quay"
+    /// của thanh chuẩn bị. false nếu chưa có vùng dùng được (lớp phủ vẫn mở).
+    @discardableResult
+    func confirmSelection() -> Bool {
+        guard mode == .recordRegion || mode == .recordScreen, !isFinished else { return false }
+        for view in views {
+            guard let rect = view.selection, SelectionGeometry.isUsable(rect) else { continue }
+            finish(.region(view.screenFrozen, rect, []))
+            return true
+        }
+        return false
     }
 
     private func close() {
@@ -96,6 +114,15 @@ final class CaptureOverlayController {
         view.onSelectionBegan = { [weak self] began in self?.selectionBegan(on: began) }
         view.onSelectionEnded = { [weak self] source, rect in self?.selectionEnded(on: source, rect: rect) }
         view.onCancel = { [weak self] in self?.finish(.cancelled) }
+        switch mode {
+        case .recordRegion:
+            view.onConfirm = { [weak self] in self?.confirmSelection() }
+        case .recordScreen:
+            view.onScreenHovered = { [weak self] hovered in self?.highlightScreen(hovered) }
+            view.onScreenPicked = { [weak self] picked in self?.finish(.region(picked.screenFrozen, picked.bounds, [])) }
+        case .annotate, .quick, .ocr, .scrolling:
+            break
+        }
         return view
     }
 
@@ -124,6 +151,9 @@ final class CaptureOverlayController {
 
     private func selectionBegan(on began: SelectionOverlayView) {
         guard mode == .annotate else {
+            if mode == .recordRegion {
+                previousRegion = views.lazy.compactMap { view in view.selection.map { (view: view, rect: $0) } }.first
+            }
             for other in views where other !== began { other.selection = nil }
             return
         }
@@ -143,6 +173,19 @@ final class CaptureOverlayController {
             finish(.region(view.screenFrozen, rect, []))
         case .annotate:
             attachInteraction()
+        case .recordRegion:
+            previousRegion = nil // giữ lớp phủ để chỉnh tay nắm; chốt bằng ↩ / nút Quay
+        case .recordScreen:
+            break // click chọn màn hình đi qua `onScreenPicked`, không kéo vùng
+        }
+    }
+
+    // MARK: - Chọn màn hình để quay
+
+    private func highlightScreen(_ hovered: SelectionOverlayView) {
+        for view in views {
+            let target = view === hovered ? view.bounds : nil
+            if view.selection != target { view.selection = target }
         }
     }
 
@@ -166,6 +209,11 @@ final class CaptureOverlayController {
     // MARK: - Vẽ tại chỗ (⌥⌘2)
 
     private func restorePreviousSelection() {
+        if mode == .recordRegion, let previous = previousRegion {
+            previousRegion = nil
+            previous.view.selection = previous.rect
+            return
+        }
         guard mode == .annotate, let previous = previousSelection else { return }
         previousSelection = nil
         setDesktopSelection(previous)

@@ -1,0 +1,507 @@
+import AppKit
+import Carbon.HIToolbox
+import ClipKeeperCore
+import OSLog
+
+/// Điều phối một phiên quay màn hình (⌥⌘7): thanh chuẩn bị + bộ chọn vùng → đếm ngược → quay (viền + HUD) → chốt file.
+///
+/// Trạng thái: `idle → setup → countdown → starting → recording → finishing → idle`. Mọi đường thoát (huỷ, lỗi,
+/// dừng, luồng tự dừng) đều về `idle` qua `tearDownSetup()` / `endSession()`.
+@available(macOS 15.0, *)
+@MainActor
+final class RecordingCoordinator {
+    private enum Phase { case idle, setup, countdown, starting, recording, finishing }
+
+    /// Nguồn đã chọn ở thanh chuẩn bị, chốt lúc có vùng quay.
+    private struct Sources {
+        let systemAudio: Bool
+        let microphone: Bool
+        let camera: Bool
+    }
+
+    private static let hudRefreshInterval: Duration = .milliseconds(500)
+    /// Huỷ bản quay dài hơn mức này (giây) thì hỏi lại.
+    private static let confirmCancelAfter: TimeInterval = 5
+    private static let escapeKeyCode = UInt32(kVK_Escape)
+    private static let returnKeyCode = UInt32(kVK_Return)
+
+    private let prefs: Preferences
+    private let hotkeys: HotkeyCenter
+    private let onRecorded: (URL) -> Void
+    private let logger = Logger(subsystem: "com.clipkeeper", category: "recording")
+    private var phase = Phase.idle
+
+    // Chuẩn bị
+    private let setupBar = RecordingSetupBar()
+    private var setupModel: RecordingSetupModel?
+    private var overlay: CaptureOverlayController?
+    private var windowPicker: WindowPickerController?
+    /// Tăng mỗi lần mở/đóng bộ chọn: kết quả của bộ chọn cũ (đổi chế độ, đang chụp nền dở) bị bỏ qua.
+    private var selectorGeneration = 0
+    /// Esc/↩ là phím tạm Carbon: chạy dù lớp phủ hay thanh chuẩn bị đang giữ bàn phím.
+    private var setupKeyTokens: [UInt32] = []
+    private var isRequestingPermission = false
+
+    // Quay
+    private var chrome: RecordingChrome?
+    private var camera: CameraBubbleWindow?
+    private var recorder: ScreenRecorder?
+    private var hudModel: RecordingHUDModel?
+    private var sessionTask: Task<Void, Never>?
+    private var hudTimer: Task<Void, Never>?
+
+    init(prefs: Preferences, hotkeys: HotkeyCenter, onRecorded: @escaping (URL) -> Void) {
+        self.prefs = prefs
+        self.hotkeys = hotkeys
+        self.onRecorded = onRecorded
+    }
+
+    /// Từ lúc mở thanh chuẩn bị tới khi chốt file / huỷ.
+    var isActive: Bool { phase != .idle }
+
+    /// ⌥⌘7: chưa hoạt động → mở thanh chuẩn bị; đang chuẩn bị / đếm ngược → huỷ; đang quay → dừng.
+    func toggle() {
+        switch phase {
+        case .idle: begin()
+        case .setup: cancelSetup()
+        case .countdown: sessionTask?.cancel() // countdown trả false → endSession
+        case .starting: abortStart()
+        case .recording: stop()
+        case .finishing: break
+        }
+    }
+
+    // MARK: - Chuẩn bị
+
+    private func begin() {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
+        else { return }
+        phase = .setup
+        // Quyền đã bị thu hồi thì hiện là tắt — đúng với những gì sẽ được ghi.
+        let model = RecordingSetupModel(
+            systemAudio: prefs.recordsSystemAudio,
+            microphone: prefs.recordsMicrophone && MediaPermissions.isAuthorized(.microphone),
+            camera: prefs.showsCamera && MediaPermissions.isAuthorized(.camera))
+        model.onModeChange = { [weak self] mode in self?.switchMode(to: mode) }
+        model.onToggleSystemAudio = { [weak self] in self?.toggleSystemAudio() }
+        model.onToggleMicrophone = { [weak self] in self?.toggleMedia(.microphone) }
+        model.onToggleCamera = { [weak self] in self?.toggleMedia(.camera) }
+        model.onRecord = { [weak self] in self?.confirmSetup() }
+        model.onCancel = { [weak self] in self?.cancelSetup() }
+        setupModel = model
+        setupBar.show(model: model, on: screen)
+        registerSetupKeys()
+        openSelector(for: model.mode)
+    }
+
+    private func cancelSetup() {
+        guard phase == .setup else { return }
+        tearDownSetup()
+        phase = .idle
+    }
+
+    private func tearDownSetup() {
+        closeSelector()
+        unregisterSetupKeys()
+        setupBar.close()
+        setupModel = nil
+    }
+
+    private func registerSetupKeys() {
+        unregisterSetupKeys()
+        setupKeyTokens = [
+            hotkeys.registerTemporary(keyCode: Self.escapeKeyCode) { [weak self] in self?.cancelSetup() },
+            hotkeys.registerTemporary(keyCode: Self.returnKeyCode) { [weak self] in self?.confirmSetup() },
+        ].compactMap { $0 }
+    }
+
+    private func unregisterSetupKeys() {
+        setupKeyTokens.forEach(hotkeys.unregisterTemporary)
+        setupKeyTokens = []
+    }
+
+    /// Nút "Quay" / ↩: chốt vùng đang chọn (chế độ Vùng) hoặc màn hình đang sáng (Toàn màn hình).
+    private func confirmSetup() {
+        guard phase == .setup, let model = setupModel else { return }
+        if model.mode != .window, overlay?.confirmSelection() == true { return }
+        let hint = model.mode == .region ? "Kéo chọn vùng cần quay trước" : model.mode.help
+        ToastCenter.shared.show(hint, symbol: "info.circle.fill")
+    }
+
+    private func switchMode(to mode: RecordingSetupMode) {
+        guard phase == .setup, let model = setupModel, model.mode != mode else { return }
+        model.mode = mode
+        openSelector(for: mode)
+    }
+
+    private func toggleSystemAudio() {
+        guard phase == .setup, let model = setupModel else { return }
+        model.systemAudio.toggle()
+        prefs.recordsSystemAudio = model.systemAudio
+    }
+
+    // MARK: - Quyền micro / camera
+
+    /// Bật cần quyền: hỏi hệ thống; bị từ chối → nút tự tắt + toast mở System Settings. Lưu lựa chọn vào `Preferences`.
+    private func toggleMedia(_ kind: MediaPermissions.Kind) {
+        guard phase == .setup, let model = setupModel, !isRequestingPermission else { return }
+        let turningOn = !isOn(kind, in: model)
+        setOn(kind, turningOn, in: model)
+        guard turningOn, !MediaPermissions.isAuthorized(kind) else {
+            setPreference(kind, turningOn)
+            return
+        }
+        // Hộp thoại xin quyền của hệ thống có thể nằm dưới lớp phủ: tạm đóng bộ chọn + nhả Esc/↩ trong lúc hỏi.
+        let prompts = MediaPermissions.isUndetermined(kind)
+        if prompts {
+            closeSelector()
+            unregisterSetupKeys()
+        }
+        isRequestingPermission = true
+        Task {
+            let granted = await MediaPermissions.request(kind)
+            isRequestingPermission = false
+            setPreference(kind, granted)
+            guard phase == .setup, setupModel === model else { return }
+            if prompts {
+                registerSetupKeys()
+                openSelector(for: model.mode)
+            }
+            guard !granted else { return }
+            setOn(kind, false, in: model)
+            showPermissionDenied(kind)
+        }
+    }
+
+    private func showPermissionDenied(_ kind: MediaPermissions.Kind) {
+        let message = kind == .microphone ? "Chưa có quyền dùng micro" : "Chưa có quyền dùng camera"
+        ToastCenter.shared.show(message, symbol: "hand.raised.fill", actionTitle: "Mở cài đặt") { [weak self] in
+            // System Settings sẽ nằm dưới lớp phủ: thoát bước chuẩn bị trước khi mở.
+            self?.cancelSetup()
+            MediaPermissions.openSettings(kind)
+        }
+    }
+
+    private func isOn(_ kind: MediaPermissions.Kind, in model: RecordingSetupModel) -> Bool {
+        kind == .microphone ? model.microphone : model.camera
+    }
+
+    private func setOn(_ kind: MediaPermissions.Kind, _ value: Bool, in model: RecordingSetupModel) {
+        switch kind {
+        case .microphone: model.microphone = value
+        case .camera: model.camera = value
+        }
+    }
+
+    private func setPreference(_ kind: MediaPermissions.Kind, _ value: Bool) {
+        switch kind {
+        case .microphone: prefs.recordsMicrophone = value
+        case .camera: prefs.showsCamera = value
+        }
+    }
+
+    // MARK: - Bộ chọn vùng
+
+    private func openSelector(for mode: RecordingSetupMode) {
+        closeSelector()
+        let generation = selectorGeneration
+        switch mode {
+        case .region: openOverlay(.recordRegion, generation: generation)
+        case .screen: openOverlay(.recordScreen, generation: generation)
+        case .window: openWindowPicker(generation: generation)
+        }
+    }
+
+    /// Đóng bộ chọn hiện tại; kết quả nó báo về sau đó bị bỏ qua (khác `selectorGeneration`).
+    private func closeSelector() {
+        selectorGeneration += 1
+        overlay?.finish(.cancelled)
+        overlay = nil
+        windowPicker?.cancel()
+        windowPicker = nil
+    }
+
+    private func isCurrentSelector(_ generation: Int) -> Bool {
+        phase == .setup && generation == selectorGeneration
+    }
+
+    /// Ảnh đóng băng chụp sau khi thanh chuẩn bị đã hiện — app mình bị loại nên thanh không vào nền.
+    private func openOverlay(_ mode: OverlayMode, generation: Int) {
+        Task {
+            do {
+                let screens = try await ScreenCapturer.captureScreens()
+                guard isCurrentSelector(generation) else { return }
+                let controller = CaptureOverlayController(screens: screens, mode: mode, prefs: prefs)
+                controller.onFinish = { [weak self] result in self?.overlayFinished(result, generation: generation) }
+                overlay = controller
+                controller.show()
+            } catch {
+                guard isCurrentSelector(generation) else { return }
+                cancelSetup()
+                reportFailure("Không chụp được màn hình", error)
+            }
+        }
+    }
+
+    private func overlayFinished(_ result: OverlayResult, generation: Int) {
+        guard isCurrentSelector(generation) else { return }
+        overlay = nil
+        switch result {
+        case let .region(frozen, rect, _):
+            regionChosen(screen: frozen.screen, rect: rect)
+        case .cancelled, .action:
+            cancelSetup()
+        }
+    }
+
+    private func openWindowPicker(generation: Int) {
+        Task {
+            do {
+                let windows = try await ScreenCapturer.shareableWindows()
+                guard isCurrentSelector(generation) else { return }
+                let picker = WindowPickerController(windows: windows)
+                picker.onFinish = { [weak self] result in self?.windowPicked(result, generation: generation) }
+                windowPicker = picker
+                picker.show()
+            } catch {
+                guard isCurrentSelector(generation) else { return }
+                cancelSetup()
+                reportFailure("Không lấy được danh sách cửa sổ", error)
+            }
+        }
+    }
+
+    /// Cửa sổ → vùng quay = khung cửa sổ lúc click, trên màn chứa phần lớn cửa sổ, kẹp trong màn đó.
+    private func windowPicked(_ result: WindowPickResult, generation: Int) {
+        guard isCurrentSelector(generation) else { return }
+        windowPicker = nil
+        switch result {
+        case .cancelled:
+            cancelSetup()
+        case let .window(window):
+            let screens = NSScreen.screens
+            let primaryHeight = screens.first?.frame.height ?? 0
+            guard let index = RecordingRegion.screenIndex(
+                forWindow: window.frame, screenFrames: screens.map(\.frame), primaryScreenHeight: primaryHeight),
+                let rect = RecordingRegion.localRect(
+                    forWindow: window.frame, screenFrame: screens[index].frame, primaryScreenHeight: primaryHeight)
+            else {
+                ToastCenter.shared.show("Cửa sổ này không nằm trên màn hình nào", symbol: "exclamationmark.triangle.fill")
+                openSelector(for: .window)
+                return
+            }
+            regionChosen(screen: screens[index], rect: rect)
+        case let .screen(point):
+            guard let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) ?? NSScreen.main
+            else { return cancelSetup() }
+            regionChosen(screen: screen, rect: CGRect(origin: .zero, size: screen.frame.size))
+        }
+    }
+
+    // MARK: - Đếm ngược + bắt đầu quay
+
+    /// `rect`: điểm, gốc trên-trái, tương đối `screen`.
+    private func regionChosen(screen: NSScreen, rect: CGRect) {
+        guard phase == .setup, let model = setupModel else { return }
+        let sources = Sources(
+            systemAudio: model.systemAudio,
+            microphone: model.microphone && MediaPermissions.isAuthorized(.microphone),
+            camera: model.camera && MediaPermissions.isAuthorized(.camera))
+        tearDownSetup() // nhả Esc tạm trước khi đếm ngược đăng ký Esc của nó
+        phase = .countdown
+        sessionTask = Task { [weak self] in
+            await self?.runSession(screen: screen, rect: rect, sources: sources)
+        }
+    }
+
+    private func runSession(screen: NSScreen, rect: CGRect, sources: Sources) async {
+        let region = PinGeometry.globalFrame(of: rect, inScreen: screen.frame)
+        let chrome = RecordingChrome(screen: screen, region: region, hotkeys: hotkeys)
+        self.chrome = chrome
+        let cameraID = sources.camera ? showCamera(in: region) : nil
+        // Esc huỷ task ngay (Task.sleep ném lỗi) thay vì đợi hết giây đang đếm.
+        let counted = await chrome.countdown(onCancel: { [weak self] in self?.sessionTask?.cancel() })
+        guard counted, phase == .countdown else { return endSession() }
+
+        let url: URL
+        do {
+            url = try Self.makeOutputURL()
+        } catch {
+            endSession()
+            return reportFailure("Không tạo được file quay", error)
+        }
+        let recorder = ScreenRecorder(
+            options: RecordingOptions(
+                screen: screen, rect: rect, fps: prefs.recordingFPS, systemAudio: sources.systemAudio,
+                microphone: sources.microphone, visibleWindowIDs: cameraID.map { [$0] } ?? []),
+            outputURL: url)
+        recorder.onUnexpectedStop = { [weak self] error in self?.recordingStoppedUnexpectedly(error) }
+        self.recorder = recorder
+        phase = .starting
+        do {
+            try await recorder.start()
+        } catch {
+            endSession()
+            if case ScreenRecorderError.cancelled = error { return }
+            return reportFailure("Không bắt đầu quay được", error)
+        }
+        // ⌥⌘7 đúng lúc `start` vừa xong: `abortStart` đã huỷ (xoá file) — chờ nó rồi dọn.
+        guard phase == .starting else {
+            await recorder.cancel()
+            return endSession()
+        }
+        phase = .recording
+        showHUD(chrome: chrome)
+    }
+
+    /// Lỗi camera không chặn việc quay: báo rồi quay tiếp không camera.
+    private func showCamera(in region: CGRect) -> CGWindowID? {
+        let bubble = CameraBubbleWindow()
+        do {
+            try bubble.show(in: region)
+            camera = bubble
+            return bubble.windowID
+        } catch {
+            logger.error("Không mở được camera: \(error.localizedDescription, privacy: .public)")
+            ToastCenter.shared.show("Không mở được camera: \(error.localizedDescription)", symbol: "video.slash.fill")
+            return nil
+        }
+    }
+
+    private func abortStart() {
+        guard phase == .starting, let recorder else { return }
+        phase = .finishing
+        Task { await recorder.cancel() } // `start` ném `cancelled` → runSession dọn
+    }
+
+    /// `~/Library/Caches/ClipKeeper/Recordings/<UUID>.mov` — bản thô, chờ xem lại / xuất.
+    private static func makeOutputURL() throws -> URL {
+        let caches = try FileManager.default.url(
+            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let folder = caches.appendingPathComponent("ClipKeeper/Recordings", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
+    }
+
+    // MARK: - Đang quay
+
+    private func showHUD(chrome: RecordingChrome) {
+        let model = RecordingHUDModel()
+        model.onPauseToggle = { [weak self] in self?.togglePause() }
+        model.onStop = { [weak self] in self?.stop() }
+        model.onCancel = { [weak self] in self?.cancelRecording() }
+        hudModel = model
+        chrome.showRecording(model: model)
+        hudTimer?.cancel()
+        hudTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.refreshHUD()
+                try? await Task.sleep(for: Self.hudRefreshInterval)
+            }
+        }
+    }
+
+    private func refreshHUD() {
+        guard let recorder, let hudModel else { return }
+        hudModel.elapsed = recorder.elapsed
+        hudModel.isPaused = recorder.isPaused
+    }
+
+    private func togglePause() {
+        guard phase == .recording, let recorder else { return }
+        if recorder.isPaused { recorder.resume() } else { recorder.pause() }
+        refreshHUD()
+    }
+
+    /// Dừng (nút HUD hoặc ⌥⌘7): chốt file → đóng viền/HUD/camera → `onRecorded`.
+    private func stop() {
+        guard phase == .recording, let recorder else { return }
+        phase = .finishing
+        refreshHUD()
+        hudTimer?.cancel()
+        Task {
+            do {
+                let url = try await recorder.stop()
+                endSession()
+                onRecorded(url)
+            } catch {
+                endSession()
+                reportFailure("Không lưu được bản quay", error)
+            }
+        }
+    }
+
+    /// Luồng tự dừng (rút màn hình, máy ngủ, "Dừng chia sẻ", lỗi ghi): file đã được chốt — mở như khi bấm Dừng
+    /// + toast lý do; chưa có khung nào thì chỉ toast.
+    private func recordingStoppedUnexpectedly(_ reason: Error) {
+        guard phase == .recording, let recorder else { return }
+        phase = .finishing
+        hudTimer?.cancel()
+        let message = "Quay bị dừng: \(reason.localizedDescription)"
+        Task {
+            do {
+                let url = try await recorder.stop()
+                endSession()
+                onRecorded(url)
+                ToastCenter.shared.show(message, symbol: "exclamationmark.triangle.fill")
+            } catch {
+                endSession()
+                logger.error("\(message, privacy: .public); không có bản quay: \(error.localizedDescription, privacy: .public)")
+                ToastCenter.shared.show(message, symbol: "exclamationmark.triangle.fill")
+            }
+        }
+    }
+
+    /// Huỷ (nút HUD): quay > 5 giây thì hỏi lại; đồng ý → bỏ file.
+    private func cancelRecording() {
+        guard phase == .recording, let recorder else { return }
+        guard recorder.elapsed > Self.confirmCancelAfter else { return discardRecording() }
+        // Hộp thoại modal chạy sau khi sự kiện bấm nút HUD xử lý xong.
+        Task { [weak self] in
+            guard let self, self.phase == .recording, self.confirmDiscard(elapsed: recorder.elapsed) else { return }
+            self.discardRecording()
+        }
+    }
+
+    private func confirmDiscard(elapsed: TimeInterval) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Huỷ bản quay?"
+        alert.informativeText = "Đã quay \(RecordingHUDModel.format(elapsed)). Bản quay sẽ bị xoá."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Huỷ bản quay").hasDestructiveAction = true
+        alert.addButton(withTitle: "Tiếp tục quay")
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func discardRecording() {
+        // Luồng có thể đã tự dừng trong lúc hộp thoại mở.
+        guard phase == .recording, let recorder else { return }
+        phase = .finishing
+        hudTimer?.cancel()
+        Task {
+            await recorder.cancel()
+            endSession()
+        }
+    }
+
+    /// Đóng mọi thứ của phiên quay và về `idle`. Gọi lại nhiều lần vẫn an toàn.
+    private func endSession() {
+        hudTimer?.cancel()
+        hudTimer = nil
+        sessionTask = nil
+        chrome?.close()
+        chrome = nil
+        camera?.close()
+        camera = nil
+        recorder = nil
+        hudModel = nil
+        phase = .idle
+    }
+
+    private func reportFailure(_ message: String, _ error: Error) {
+        logger.error("\(message, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        ToastCenter.shared.show("\(message): \(error.localizedDescription)", symbol: "exclamationmark.triangle.fill")
+    }
+}

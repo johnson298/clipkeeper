@@ -17,6 +17,11 @@ enum MediaPermissions {
         AVCaptureDevice.authorizationStatus(for: mediaType(kind)) == .authorized
     }
 
+    /// Chưa từng hỏi: `request` sẽ hiện hộp thoại xin quyền của hệ thống.
+    static func isUndetermined(_ kind: Kind) -> Bool {
+        AVCaptureDevice.authorizationStatus(for: mediaType(kind)) == .notDetermined
+    }
+
     /// Chưa hỏi → hỏi hệ thống; đã từ chối → false ngay.
     static func request(_ kind: Kind) async -> Bool {
         let type = mediaType(kind)

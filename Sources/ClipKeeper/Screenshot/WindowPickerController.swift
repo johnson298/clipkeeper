@@ -89,6 +89,11 @@ final class WindowPickerController {
         }
     }
 
+    /// Đóng bộ chọn từ bên ngoài (vd. đổi chế độ chọn vùng quay); báo `.cancelled`.
+    func cancel() {
+        finish(.cancelled)
+    }
+
     private func finish(_ result: WindowPickResult) {
         guard !isFinished else { return }
         isFinished = true

@@ -23,6 +23,7 @@ final class SelectionOverlayView: NSView {
         static let labelGap: CGFloat = 4
         static let handleTolerance: CGFloat = 6
         static let escapeKeyCode: UInt16 = 53
+        static let returnKeyCodes: Set<UInt16> = [36, 76] // ↩ và Enter bàn phím số
     }
 
     private let frozen: FrozenScreen
@@ -50,6 +51,11 @@ final class SelectionOverlayView: NSView {
     /// Gọi khi thả chuột; `rect` có thể chưa dùng được — bên nhận quyết định giữ hay bỏ.
     var onSelectionEnded: ((SelectionOverlayView, CGRect) -> Void)?
     var onCancel: (() -> Void)?
+    /// ↩ (chọn vùng quay): xác nhận vùng đang chọn.
+    var onConfirm: (() -> Void)?
+    /// Chọn màn hình để quay (`.recordScreen`): chuột đi vào màn này / click lên màn này.
+    var onScreenHovered: ((SelectionOverlayView) -> Void)?
+    var onScreenPicked: ((SelectionOverlayView) -> Void)?
     /// Vẽ chú thích (Task 7), toạ độ như view, đã clip theo vùng chọn.
     var annotationDrawer: ((CGRect) -> Void)?
     /// Nhận chuột trong vùng chọn (chế độ annotate): `began` trả true thì mọi drag/up sau đó cũng chuyển cho nó.
@@ -60,7 +66,7 @@ final class SelectionOverlayView: NSView {
     var screenFrozen: FrozenScreen { frozen }
     /// Khung màn hình này trên bàn làm việc.
     var frameOnDesktop: CGRect { CGRect(origin: desktopOrigin, size: bounds.size) }
-    private var showsHandles: Bool { mode == .annotate }
+    private var showsHandles: Bool { mode == .annotate || mode == .recordRegion }
 
     init(frozen: FrozenScreen, mode: OverlayMode, desktopOrigin: CGPoint = .zero) {
         self.frozen = frozen
@@ -153,13 +159,20 @@ final class SelectionOverlayView: NSView {
             rect: bounds, options: [.activeAlways, .mouseMoved, .cursorUpdate, .inVisibleRect], owner: self, userInfo: nil))
     }
 
-    override func mouseMoved(with event: NSEvent) { updateCursor(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseMoved(with event: NSEvent) {
+        if mode == .recordScreen { onScreenHovered?(self) }
+        updateCursor(at: convert(event.locationInWindow, from: nil))
+    }
     override func cursorUpdate(with event: NSEvent) { updateCursor(at: convert(event.locationInWindow, from: nil)) }
 
     private func updateCursor(at point: CGPoint) {
         // Trên thanh công cụ / ô nhập chữ (subview): con trỏ thường, không phải dấu cộng.
         if let sub = subviews.first(where: { !$0.isHidden && $0.frame.contains(point) }) {
             (sub is NSTextView ? NSCursor.iBeam : NSCursor.arrow).set()
+            return
+        }
+        if mode == .recordScreen {
+            NSCursor.pointingHand.set() // chọn cả màn hình, không kéo vùng
             return
         }
         if showsHandles, let selection,
@@ -196,6 +209,10 @@ final class SelectionOverlayView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if mode == .recordScreen {
+            onScreenPicked?(self)
+            return
+        }
         let p = convert(event.locationInWindow, from: nil)
         if showsHandles, let selection {
             if let handle = SelectionGeometry.handle(at: p, of: selection, tolerance: Style.handleTolerance) {
@@ -240,6 +257,8 @@ final class SelectionOverlayView: NSView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == Style.escapeKeyCode {
             onCancel?()
+        } else if Style.returnKeyCodes.contains(event.keyCode), let onConfirm {
+            onConfirm()
         } else {
             super.keyDown(with: event)
         }

@@ -42,7 +42,8 @@ final class ToastCenter {
         let panel = KeyablePanel(
             contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: true
         )
-        panel.level = .statusBar
+        // Trên lớp phủ chụp/quay (`.screenSaver`) và thanh chuẩn bị quay: toast báo lỗi quyền lúc lớp phủ đang mở vẫn thấy được.
+        panel.level = NSWindow.Level(rawValue: RecordingSetupBar.level.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.isOpaque = false
         panel.backgroundColor = .clear
