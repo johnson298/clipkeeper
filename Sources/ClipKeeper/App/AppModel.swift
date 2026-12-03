@@ -40,7 +40,12 @@ final class AppModel {
         panel = PanelController(model: panelModel, imageURL: { store.imageURL(for: $0) })
         pasteService = PasteService(store: store)
         stackController = PasteStackController(pasteService: pasteService)
-        let output = ScreenshotOutput(store: store, prefs: prefs, onHistoryChanged: { AppModel.shared.historyChanged() })
+        let output = ScreenshotOutput(
+            store: store, prefs: prefs,
+            onHistoryChanged: { AppModel.shared.historyChanged() },
+            // Bản copy của chính app mang marker nên watcher bỏ qua — phải tự báo cho Paste Stack.
+            onCaptured: { AppModel.shared.stackController.didCapture($0) }
+        )
         screenshotOutput = output
         captureCoordinator = CaptureCoordinator(output: output, prefs: prefs, hotkeys: hotkeys)
         panelModel.onPaste = { [weak self] item, mode in self?.paste(item, mode: mode) }

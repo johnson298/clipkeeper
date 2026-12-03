@@ -10,14 +10,20 @@ final class ScreenshotOutput {
     private let store: ClipStore
     private let prefs: Preferences
     private let onHistoryChanged: () -> Void
+    /// Ảnh chụp / chữ OCR vừa copy đã vào lịch sử (để Paste Stack gom như một lần copy thường).
+    private let onCaptured: (ClipItem) -> Void
     private let logger = Logger(subsystem: "com.clipkeeper", category: "screenshot")
     /// TIFF của lần copy ảnh gần nhất, mã hoá khi có app đọc; giữ tới khi pasteboard xong việc với nó.
     private var tiffProvider: LazyTIFFProvider?
 
-    init(store: ClipStore, prefs: Preferences, onHistoryChanged: @escaping () -> Void) {
+    init(
+        store: ClipStore, prefs: Preferences,
+        onHistoryChanged: @escaping () -> Void, onCaptured: @escaping (ClipItem) -> Void
+    ) {
         self.store = store
         self.prefs = prefs
         self.onHistoryChanged = onHistoryChanged
+        self.onCaptured = onCaptured
     }
 
     /// Áp watermark nếu bật.
@@ -185,8 +191,9 @@ final class ScreenshotOutput {
         guard !prefs.isPaused else { return }
         let store = self.store
         do {
-            _ = try await Task.detached(priority: .userInitiated) { try store.insert(clip) }.value
+            let item = try await Task.detached(priority: .userInitiated) { try store.insert(clip) }.value
             onHistoryChanged()
+            onCaptured(item)
         } catch {
             logger.error("Chèn lịch sử lỗi: \(error.localizedDescription, privacy: .public)")
         }
