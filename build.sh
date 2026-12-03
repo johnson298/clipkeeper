@@ -5,7 +5,7 @@
 #   ./build.sh           # build + đóng gói vào ./Keeper.app
 #   ./build.sh --open    # build + đóng gói + mở app
 #   ./build.sh --install # build + đóng gói + chép vào /Applications
-#   ./build.sh --release # build + đóng gói + nén dist/<App>-<version>.zip để đăng GitHub Releases
+#   ./build.sh --release # build + đóng gói + tạo dist/<App>-<version>.dmg (bộ cài) và .zip để đăng GitHub Releases
 #
 set -euo pipefail
 
@@ -29,8 +29,15 @@ for arg in "$@"; do
   esac
 done
 
-echo "==> Biên dịch (${BUILD_CONFIG})…"
-swift build -c "${BUILD_CONFIG}"
+if [[ "${RELEASE}" == true ]]; then
+  # Bản phát hành: binary universal để chạy cả Apple Silicon lẫn Intel (cần Xcode đầy đủ).
+  echo "==> Biên dịch (${BUILD_CONFIG}, universal arm64 + x86_64)…"
+  swift build -c "${BUILD_CONFIG}" --arch arm64 --arch x86_64
+  BIN_PATH=".build/apple/Products/Release/${EXEC_NAME}"
+else
+  echo "==> Biên dịch (${BUILD_CONFIG})…"
+  swift build -c "${BUILD_CONFIG}"
+fi
 
 if [[ ! -f "${BIN_PATH}" ]]; then
   echo "Lỗi: không tìm thấy binary tại ${BIN_PATH}" >&2
@@ -98,13 +105,27 @@ echo "==> Xong: $(pwd)/${APP}"
 if [[ "${RELEASE}" == true ]]; then
   VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "${APP}/Contents/Info.plist")"
   ZIP="dist/${APP_NAME}-${VERSION}.zip"
-  echo "==> Đóng gói bản phát hành ${ZIP}…"
+  DMG="dist/${APP_NAME}-${VERSION}.dmg"
   mkdir -p dist
-  rm -f "${ZIP}"
+  rm -f "${ZIP}" "${DMG}" "${ZIP}.sha256" "${DMG}.sha256"
+
+  echo "==> Đóng gói ${ZIP}…"
   # ditto giữ nguyên chữ ký, quyền và metadata của .app (zip thường làm hỏng chữ ký).
   ditto -c -k --keepParent "${APP}" "${ZIP}"
-  shasum -a 256 "${ZIP}" | tee "${ZIP}.sha256"
-  echo "   Tải ${ZIP} lên GitHub Releases (tag v${VERSION})."
+
+  echo "==> Tạo bộ cài ${DMG}…"
+  # DMG kiểu kéo-thả: Keeper.app + lối tắt tới /Applications.
+  STAGE="$(mktemp -d)"
+  trap 'rm -rf "${STAGE}"' EXIT
+  ditto "${APP}" "${STAGE}/${APP}"
+  ln -s /Applications "${STAGE}/Applications"
+  hdiutil create -quiet -volname "${APP_NAME} ${VERSION}" -srcfolder "${STAGE}" \
+    -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "${DMG}"
+
+  (cd dist && shasum -a 256 "$(basename "${ZIP}")" > "$(basename "${ZIP}").sha256" \
+           && shasum -a 256 "$(basename "${DMG}")" > "$(basename "${DMG}").sha256" \
+           && cat ./*"-${VERSION}".*.sha256)
+  echo "   Đăng lên GitHub Releases: gh release create v${VERSION} ${DMG} ${ZIP} dist/*-${VERSION}.*.sha256"
 fi
 
 if [[ "${INSTALL}" == true ]]; then
