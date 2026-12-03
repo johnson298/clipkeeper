@@ -1,0 +1,70 @@
+# Checklist test tay
+
+Chạy trước mỗi bản phát hành, trên bản đã cài (`./build.sh --install --open`). Các mục cần quyền Accessibility,
+Ghi màn hình, Micro, Camera — cấp đủ trước khi bắt đầu.
+
+- [ ] ⇧⌘V mở panel trên Chrome, VS Code, Notes, Terminal; Esc đóng; click ra ngoài đóng.
+- [ ] Gõ "dia chi" tìm ra mục có "Địa chỉ"; gõ ký tự lạ (`"`, `*`, `(`) không lỗi.
+- [ ] ↩ paste đúng vào ô đang nhập; ⇧↩ paste text không định dạng vào Pages/Notes.
+- [ ] Chụp màn hình vào clipboard (⌃⇧⌘4) → mục Ảnh có thumbnail; ↩ dán ảnh vào Notes.
+- [ ] Copy file trong Finder → mục File; ↩ dán vào Finder/Mail.
+- [ ] ⌘K → "Bỏ dấu tiếng Việt" → dán ra chữ không dấu.
+- [ ] ⌘P ghim, ⌘E đặt tên "Địa chỉ nhà" + thư mục → tab Ghim nhóm đúng; tìm theo tên được.
+- [ ] ⌃⇧⌘V, copy A, B, C → ⌘V ×3 ra A, B, C; stack tự tắt; HUD biến mất.
+- [ ] Copy mật khẩu từ 1Password/Passwords → không xuất hiện trong lịch sử.
+- [ ] Cài đặt → đổi phím mở panel → phím mới hoạt động, phím cũ hết tác dụng.
+- [ ] Bôi đen 3 dòng trong Notes, ⌃⇧⌘C → toast "Đã tách 3 dòng"; bật Stack trước thì ⌘V ×3 ra từng dòng.
+- [ ] ⇧↓ chọn 3 mục, ⌘M → "Dấu phẩy" → dán ra "a, b, c".
+- [ ] ⌘⇧E sửa một mục, ⌘↩ lưu → nội dung mới, tìm được theo nội dung mới.
+- [ ] Rê chuột vào một dòng → hiện 📌, bấm → ghim/bỏ ghim mà không dán, panel không đóng.
+- [ ] ⌘N (hoặc nút "Thêm mục ghim" ở tab Ghim) → nhập tên/thư mục/nội dung, ⌘↩ lưu → nhảy sang tab Ghim, chọn sẵn mục mới.
+- [ ] Đang ở VS Code mở panel → tab "Visual Studio Code" chỉ có đồ copy từ VS Code.
+- [ ] Cài đặt → "Xoá mục cũ hơn 7 ngày" → hỏi xác nhận nếu có mục quá hạn.
+- [ ] ⌥⌘5 kéo vùng → ⌘V vào TextEdit ra đúng vùng, đúng độ nét (pixel gốc); click không kéo → không có gì xảy ra, Esc thoát.
+- [ ] ⌥⌘5 trên màn hình phụ (nếu có) → đúng vùng, nhãn kích thước hiện theo pixel.
+- [ ] ⌥⌘4 kéo vùng có chữ tiếng Việt → ⌘V ra chữ có dấu; vùng không có chữ → "Không tìm thấy chữ".
+- [ ] ⌥⌘6 trên một trang web dài, chọn vùng, cuộn từ từ → ↩ → ⌘V: ảnh liền mạch, không lặp header dính.
+- [ ] ⌥⌘6 cuộn quá nhanh → HUD nhắc "Cuộn chậm lại"; kẹt quá ~1 s → "Cuộn ngược lên một chút", cuộn lên lại thì ghép tiếp; Esc / "Huỷ" → không copy gì; HUD/viền không lọt vào ảnh; chữ trên HUD không bị cắt khi số px tăng / dòng nhắc hiện.
+- [ ] ⌥⌘6 trong Chrome có thanh cuộn overlay (hiện khi cuộn) và trên một danh sách có hover (con trỏ đứng yên trên danh sách) → vẫn ghép liền mạch, không báo "Cuộn chậm lại" liên tục.
+- [ ] ⌥⌘6 cuộn tới giới hạn 20.000 px → tự kết thúc, toast "Đã copy ảnh cuộn 20000 px"; app không đơ lâu (con trỏ không quay cầu vồng) khi ↩ / lúc copy.
+- [ ] ⌥⌘6 rồi ↩ ở bàn phím số (Enter) → kết thúc chụp, app bên dưới không nhận phím.
+- [ ] ⌥⌘6 trong app chat: ↩ chỉ kết thúc chụp, không gửi tin nhắn; Esc không dừng tải trang; Space/PgDn vẫn cuộn trang bên dưới; ↩ ngay sau khi bắt đầu vẫn ra ảnh.
+- [ ] Bấm ⌥⌘5 lần nữa khi lớp phủ đang mở → không mở chồng.
+- [ ] Đóng lớp phủ xong ⌘V dán được ngay vào app trước đó (focus không bị cướp).
+- [ ] ⌥⌘2 → kéo vùng → kéo mũi tên ngay (không cần chọn công cụ) → ↩ → ⌘V vào chat: có mũi tên, đúng độ nét.
+- [ ] ⌥⌘2: thử đủ 9 công cụ, đổi màu/độ dày, ⌘Z / ⇧⌘Z; đánh số 1-2-3; làm mờ che được chữ.
+- [ ] ⌥⌘2 công cụ Chữ: gõ tiếng Việt có dấu bằng Telex, ↩ xuống dòng, Esc/click ra ngoài chốt — chữ không nhảy chỗ khi chốt; ⌘C khi đang gõ chỉ copy chữ trong ô.
+- [ ] ⌥⌘2: giữ Space + kéo trong vùng → dời vùng (nét vẽ đứng yên); kéo tay nắm đổi kích thước; thanh công cụ bám theo; click nhầm ngoài vùng không mất vùng.
+- [ ] ⌥⌘2: ⌘S → file trong `~/Pictures/ClipKeeper`; ⌘P → hộp thoại in.
+- [ ] ⌥⌘2 → nút ghim → ảnh nổi đúng chỗ vùng chọn; kéo dời, cuộn phóng/thu, double-click hoặc Esc đóng; chuột phải Copy/Lưu/Đóng.
+- [ ] Mở lại ⌥⌘2 → nhớ công cụ/màu/độ dày lần trước.
+- [ ] ⌥⌘3 rê qua các cửa sổ → khung xanh + nhãn tên app đúng cửa sổ trên cùng dưới con trỏ (thử cả màn hình phụ).
+- [ ] ⌥⌘3 click Safari → ⌘V ra ảnh cửa sổ không bóng, không lẫn lớp phủ; click vào nền (chỗ không có cửa sổ) → ảnh cả màn hình đó; Esc huỷ.
+- [ ] Cài đặt → Chụp màn hình → bật watermark chữ "© Keeper" góc dưới phải (xem trước đổi theo) → ⌥⌘5 → ảnh có watermark; tắt → không có; ghép ảnh/ghim/OCR không có watermark.
+- [ ] Cài đặt → Chụp màn hình → "Chọn…" thư mục, "Mở" mở Finder; chọn logo PNG, "Xoá" bỏ logo.
+- [ ] ⌥⌘1 → toast "Đã copy ảnh màn hình", ⌘V ra đúng màn hình đang có con trỏ (thử con trỏ sát mép trên màn hình phụ).
+- [ ] Thu hồi quyền Ghi màn hình (Cài đặt hệ thống → Quyền riêng tư) → ⌥⌘5 → toast "Cần quyền Ghi màn hình" + nút "Mở cài đặt" mở đúng trang; không hiện lớp phủ đen.
+- [ ] Bấm ⌥⌘2 / ⌥⌘5 → lớp phủ hiện gần như tức thì (< ~300 ms), kể cả khi cắm 2 màn hình.
+- [ ] Chụp 2 ảnh, mở panel, ⇧↓ chọn cả hai, ⌘M → "Dọc" → ảnh ghép mới đầu lịch sử, ↩ dán ra ảnh ghép.
+- [ ] ⌥⌘2 trên màn hình phụ khác tỉ lệ (vd. màn ngoài 1× + Retina 2×) → ghim → ảnh nổi đúng chỗ, đúng kích thước; copy ra đúng độ nét.
+- [ ] Bật "Tạm dừng ghi clipboard" → ⌥⌘5 → ⌘V dán được ảnh nhưng lịch sử không có mục mới.
+- [ ] Menu thanh menu → "Chụp màn hình" → đủ 6 mục kèm phím tắt, mỗi mục chạy đúng kiểu chụp.
+- [ ] Watermark bật, ⌥⌘6 ảnh rất dài → watermark cỡ vừa phải (theo cạnh ngắn), không tràn mép; ⌘P in xong → focus quay lại app trước đó.
+- [ ] ⌥⌘7 → thanh chuẩn bị ở cạnh trên màn hình có chuột; kéo vùng → ↩ (hoặc "Quay") → đếm ngược 3-2-1 → viền + HUD; phát nhạc → ⌥⌘7 dừng → cửa sổ "Xem lại video" có tiếng; viền/HUD/đếm ngược không có trong video.
+- [ ] ⌥⌘7 chế độ "Cửa sổ" (click một cửa sổ) và "Toàn màn hình" (click một màn hình) → video đúng khung, đúng độ nét gốc; thử cả màn hình phụ.
+- [ ] Đang quay bấm ⏸ trên HUD, đổi nội dung màn hình, phát âm thanh, rồi ▶ → video liền mạch, không có đoạn lúc tạm dừng, hình sau khi tiếp tục là nội dung mới; HUD không bị cắt chữ.
+- [ ] Menu Âm thanh ▾ → chọn "Tiếng máy + Mic" lần đầu → macOS hỏi quyền; từ chối → về "Chỉ tiếng máy" + toast "Mở cài đặt". Cho phép → lưu MP4 → nghe được cả giọng lẫn tiếng máy, giọng khớp hình (file chỉ có 1 track âm thanh).
+- [ ] Menu Âm thanh ▾ → mục Micro liệt kê các mic đang cắm (AirPods, mic USB…); chọn một mic → bản quay dùng đúng mic đó. Rút mic đã chọn rồi mở lại ⌥⌘7 → về "Mặc định".
+- [ ] Menu Camera ▾ → chọn camera → khung tròn hiện ngay ở góc phải dưới màn hình lúc đang chọn vùng, ảnh lật gương, kéo đi được; đổi camera giữ nguyên vị trí khung.
+- [ ] Kéo khung camera vào trong vùng sẽ quay → khi quay giữ đúng chỗ đó; để ngoài vùng → tự về góc phải dưới vùng quay. Khung camera CÓ trong video. Huỷ (Esc) ở bước chuẩn bị → khung camera đóng.
+- [ ] Đang quay có camera → nút camera ▾ trên HUD: "Ẩn camera" → khung biến mất (đèn camera tắt), đoạn đó trong video không có camera; "Hiện camera" → có lại. Chọn camera khác → khung đổi hình ngay, video không mất khung camera.
+- [ ] Esc lúc chuẩn bị và lúc đếm ngược (kể cả khi đang click sang app khác) → huỷ, không để lại cửa sổ nào; ✕ Huỷ trên HUD khi đã quay > 5 s → hỏi xác nhận.
+- [ ] Rút màn hình phụ / chọn "Dừng chia sẻ" trên thanh menu macOS khi đang quay → vẫn mở cửa sổ xem lại với phần đã quay + toast "Quay bị dừng".
+- [ ] Cửa sổ xem lại: Space phát/dừng; S chia tại đầu phát; click đoạn → ⌫ xoá/khôi phục, menu Tốc độ 2× → thời lượng đổi đúng; kéo hai tay nắm vàng cắt đầu/đuôi (click không kéo không đổi gì); Crop → kéo tay nắm, nhãn "W × H"; ⌘Z / ⇧⌘Z.
+- [ ] Lưu MP4 / MOV / GIF → file trong `~/Movies/ClipKeeper` (hoặc thư mục đã chọn ở Cài đặt → Quay màn hình), toast "Đã lưu video" → "Mở thư mục" chọn sẵn file; GIF > 60 s → nút Lưu tắt kèm lời nhắc.
+- [ ] Đóng cửa sổ xem lại khi chưa lưu → "Bỏ video vừa quay?"; Bỏ → cửa sổ đóng, app không thoát; Huỷ → giữ cửa sổ.
+- [ ] macOS 14: ⌥⌘7 → toast "Quay màn hình cần macOS 15 trở lên".
+- [ ] Menu thanh trạng thái → Chụp màn hình → "Quay màn hình (⌥⌘7)" mở thanh chuẩn bị như phím tắt. macOS 14: Cài đặt không có tab "Quay màn hình", tab Quyền không có Micro/Camera.
+- [ ] Còn cửa sổ xem lại chưa lưu (hoặc đang quay / đang lưu dở) → "Thoát Keeper" → hỏi "Còn video chưa lưu"; Huỷ → app chạy tiếp; Thoát → app thoát, thư mục lưu không còn file ẩn `.ClipKeeper…`, `~/Library/Caches/ClipKeeper/Recordings` không còn bản thô.
+- [ ] Quay toàn màn hình 5K (hoặc vùng rộng > 4096 px) → lưu MP4 → video giữ nguyên độ phân giải (HEVC).
+- [ ] Để OhMyShot (hoặc app khác giữ ⌥⌘1…5) chạy → mở Keeper: phím nào hoạt động thì đúng một app phản hồi (không chụp đôi); Cài đặt → Phím tắt → "Khôi phục mặc định" báo "… đang bị app khác giữ" cho các phím trùng; đổi sang tổ hợp khác → hoạt động.

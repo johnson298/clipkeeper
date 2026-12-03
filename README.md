@@ -1,200 +1,248 @@
 # Keeper
 
-Clipboard, chụp màn hình và quay màn hình cho macOS — native (SwiftUI + AppKit), chạy **local** trên menu bar,
-dùng cá nhân. Dữ liệu chỉ nằm trên máy, không sync, không mạng.
+**Clipboard, chụp màn hình và quay màn hình cho macOS — trong một app nhỏ trên thanh menu.**
 
-> Trước đây tên là **ClipKeeper**. Chỉ đổi tên hiển thị: bundle ID, thư mục dữ liệu, thư mục lưu mặc định
-> (`~/Pictures/ClipKeeper`, `~/Movies/ClipKeeper`) và tên trong code giữ nguyên, nên quyền đã cấp và lịch sử không mất.
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
+![Swift 5.10+](https://img.shields.io/badge/Swift-5.10%2B-F05138?logo=swift&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
+Keeper là app native (SwiftUI + AppKit), chạy hoàn toàn **trên máy bạn**: không tài khoản, không sync, không gửi dữ
+liệu đi đâu. Mở bằng một phím tắt, tìm lại mọi thứ đã copy, chụp — vẽ — OCR — quay màn hình mà không cần thêm app nào.
+
+> Trước đây tên là **ClipKeeper**. Bundle ID, thư mục dữ liệu và thư mục lưu mặc định giữ nguyên, nên cập nhật
+> từ bản cũ không mất quyền đã cấp hay lịch sử.
+
+---
+
+## Mục lục
+
+- [Tính năng](#tính-năng)
+- [Cài đặt](#cài-đặt)
+- [Cấp quyền](#cấp-quyền)
+- [Phím tắt](#phím-tắt)
+- [Dữ liệu & quyền riêng tư](#dữ-liệu--quyền-riêng-tư)
+- [Cập nhật & gỡ cài đặt](#cập-nhật--gỡ-cài-đặt)
+- [Build từ mã nguồn](#build-từ-mã-nguồn)
+- [Đóng góp](#đóng-góp)
+- [Giấy phép](#giấy-phép)
 
 ## Tính năng
 
-- **Lịch sử + tìm kiếm** — ⇧⌘V mở panel giữa màn hình; gõ tìm (không dấu vẫn ra: "dia chi" → "Địa chỉ"),
-  lọc Tất cả · Text · Ảnh · File · Link · Ghim, xem trước bên phải.
-- **Paste thẳng** — ↩ dán vào app đang dùng, ⇧↩ dán plain text, ⌘1…9 dán nhanh.
-- **Ghim / snippet** — ⌘P hoặc nút 📌 trên từng dòng để ghim, ⌘E đặt tên + thư mục; tab Ghim nhóm theo thư mục.
-  Mục ghim không bao giờ bị dọn.
-- **Thêm mục ghim gõ tay** — ⌘N (hoặc nút "Thêm mục ghim" ở tab Ghim): nhập tên, thư mục, nội dung — tiện cho
-  số tài khoản, template trả lời… mà không cần copy trước.
-- **Biến đổi văn bản** — ⌘K: plain text, trim, xoá dòng trống, gộp 1 dòng, HOA/thường/Title/đầu câu,
-  bỏ dấu tiếng Việt, URL encode/decode, format JSON.
-- **Paste Stack** — ⌃⇧⌘V bật; copy nhiều thứ liên tiếp rồi ⌘V, ⌘V, ⌘V để dán lần lượt (FIFO/LIFO). HUD góc phải-dưới.
-- **Split Copy** — bôi đen đoạn nhiều dòng, ⌃⇧⌘C: mỗi dòng thành một mục (vào Paste Stack nếu đang bật → điền form).
-- **Gộp (Merge)** — ⇧↑↓ hoặc ⌘-click chọn nhiều mục, ⌘M gộp với xuống dòng / dấu phẩy / khoảng trắng / tab rồi dán.
-- **Sửa nội dung** — ⌘⇧E sửa text/link đã lưu (trùng mục khác thì tự gộp).
-- **Tab "App này"** — lịch sử chỉ của app đang dùng; có thể đặt làm tab mặc định.
-- **Ảnh & file** — lưu ảnh chụp màn hình/ảnh copy (PNG riêng), file copy từ Finder.
-- **Chụp màn hình** — ⌥⌘1…6: toàn màn hình, vùng + vẽ tại chỗ (⌥⌘2, kiểu Lightshot), cửa sổ, OCR (copy chữ
-  tiếng Việt/Anh, offline), vùng nhanh, cuộn trang. Ảnh vào clipboard + lịch sử; lưu file, in, **ghim ảnh nổi**
-  trên mọi cửa sổ; **ghép ảnh** từ lịch sử (⌘M khi chọn ≥ 2 ảnh); **watermark** chữ/logo (Cài đặt → Chụp màn hình).
-- **Quay màn hình** (macOS 15+) — ⌥⌘7: quay vùng / cửa sổ / toàn màn hình, thu **tiếng máy** (không cần driver ảo),
-  mic, khung camera tròn góc phải dưới; tạm dừng liền mạch. Dừng → cửa sổ xem lại: cắt đầu/đuôi, chia đoạn rồi xoá
-  hoặc tăng tốc 1.5×/2×/4× từng đoạn, crop; lưu MP4 / MOV / GIF (≤ 60 s) vào `~/Movies/ClipKeeper`.
-- **Riêng tư** — bỏ qua nội dung đánh dấu concealed/transient (1Password, Bitwarden, Keychain…),
-  danh sách app bị chặn, tạm dừng ghi.
-- Giữ tối đa 1.000 mục chưa ghim, tuỳ chọn tự xoá mục cũ hơn 7/30/90 ngày (hỏi xác nhận trước khi xoá).
-  Text > 1 MB bị cắt, ảnh > 20 MB bỏ qua.
+### Clipboard
 
-## Chạy
+- **Lịch sử + tìm kiếm** — ⇧⌘V mở panel giữa màn hình; tìm không dấu vẫn ra ("dia chi" → "Địa chỉ"); lọc
+  Tất cả · Text · Ảnh · File · Link · Ghim; xem trước bên phải.
+- **Paste thẳng** — ↩ dán vào app đang dùng, ⇧↩ dán plain text, ⌘1…9 dán nhanh.
+- **Ghim & snippet** — ghim mục hay dùng, đặt tên, xếp thư mục; ⌘N thêm mục ghim gõ tay (số tài khoản, mẫu trả lời…).
+  Mục ghim không bao giờ bị dọn.
+- **Biến đổi văn bản** (⌘K) — plain text, trim, gộp một dòng, HOA/thường/Title, bỏ dấu tiếng Việt,
+  URL encode/decode, format JSON.
+- **Paste Stack** (⌃⇧⌘V) — copy nhiều thứ liên tiếp rồi ⌘V, ⌘V, ⌘V để dán lần lượt; tiện điền form.
+- **Split Copy** (⌃⇧⌘C) — bôi đen đoạn nhiều dòng, mỗi dòng thành một mục.
+- **Gộp** (⌘M) — chọn nhiều mục, gộp bằng xuống dòng / dấu phẩy / khoảng trắng / tab rồi dán.
+- **Sửa nội dung** (⌘⇧E), **tab "App này"** — lịch sử riêng của app đang dùng.
+- **Ảnh & file** — giữ ảnh copy và file copy từ Finder.
+
+### Chụp màn hình
+
+- ⌥⌘1…6: toàn màn hình, **vùng + vẽ tại chỗ** (mũi tên, khung, chữ, đánh số, làm mờ…), cửa sổ, **OCR** chữ
+  tiếng Việt/Anh (offline), vùng nhanh, **chụp cuộn trang**.
+- Ảnh vào clipboard + lịch sử; lưu file, in, **ghim ảnh nổi** trên mọi cửa sổ, **ghép ảnh** từ lịch sử,
+  **watermark** chữ/logo.
+
+### Quay màn hình (macOS 15+)
+
+- ⌥⌘7: quay vùng / cửa sổ / toàn màn hình; thu **tiếng máy** (không cần driver ảo), mic, **khung camera** tròn.
+- Tạm dừng liền mạch; xem lại ngay: cắt đầu/đuôi, chia đoạn, xoá hoặc tua nhanh 1.5×/2×/4× từng đoạn, crop.
+- Xuất MP4 / MOV / GIF (≤ 60 s); video lớn hơn 4K tự dùng HEVC để giữ độ phân giải.
+
+## Cài đặt
+
+**Yêu cầu:** macOS 14 Sonoma trở lên (quay màn hình cần macOS 15), Apple Silicon hoặc Intel.
+
+1. Tải **`Keeper-<phiên bản>.dmg`** ở trang [**Releases**](../../releases/latest).
+2. Mở file DMG, kéo **Keeper** vào thư mục **Applications**.
+3. Mở Keeper từ Applications. Biểu tượng hiện trên thanh menu (app không có icon ở Dock).
+
+### Lần mở đầu tiên: "Apple không thể kiểm tra Keeper…"
+
+Keeper chưa được Apple notarize, nên macOS chặn lần mở đầu. Chọn **một** trong hai cách:
+
+- **Cách 1 — System Settings:** bấm *Done* ở hộp thoại cảnh báo → **System Settings → Privacy & Security** → kéo
+  xuống, bấm **Open Anyway** cạnh dòng nói về Keeper → nhập mật khẩu máy.
+- **Cách 2 — Terminal:**
+
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/Keeper.app
+  ```
+
+Chỉ cần làm một lần; các lần sau Keeper mở bình thường.
+
+<details>
+<summary>Kiểm tra file tải về (tuỳ chọn)</summary>
+
+Mỗi bản phát hành kèm file `.sha256`. Đặt cùng thư mục với file đã tải rồi chạy:
 
 ```bash
-./build.sh --install --open   # build + cài vào /Applications + mở (khuyên dùng)
-./build.sh --open             # build + mở từ thư mục dự án
-swift test                    # unit test cho ClipKeeperCore
+shasum -a 256 -c Keeper-<phiên bản>.dmg.sha256   # → Keeper-<phiên bản>.dmg: OK
 ```
 
-App ký bằng chứng chỉ **Apple Development** trên máy (nếu có) nên quyền Accessibility không mất sau mỗi lần build.
-Không có chứng chỉ → ký ad-hoc, có thể phải cấp lại quyền sau mỗi lần build.
+</details>
 
-## Quyền Accessibility (cần để tự paste)
+## Cấp quyền
 
-Lần đầu mở, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Accessibility → bật Keeper**
-(hoặc Cài đặt → tab Quyền). Không có quyền: chọn mục vẫn copy vào clipboard, bạn tự bấm ⌘V; Paste Stack dùng ⌥⌘V.
+macOS hỏi từng quyền vào lúc lần đầu cần. Lỡ bỏ qua thì bật lại trong **System Settings → Privacy & Security**,
+hoặc trong app: **Cài đặt → tab Quyền** (có nút mở đúng trang).
 
-"Mở cùng macOS" chỉ hoạt động khi app nằm trong `/Applications` (`./build.sh --install`).
+| Quyền | Dùng để | Không cấp thì |
+|---|---|---|
+| **Accessibility** | Tự dán vào app đang dùng | Chọn mục vẫn copy vào clipboard, bạn tự bấm ⌘V; Paste Stack dùng ⌥⌘V |
+| **Screen & System Audio Recording** | Chụp và quay màn hình, thu tiếng máy | Các phím ⌥⌘1…7 không hoạt động |
+| **Microphone** | Thu giọng khi quay | Chỉ thu tiếng máy |
+| **Camera** | Khung camera khi quay | Không có khung camera |
 
-## Quyền Ghi màn hình (cần để chụp màn hình)
-
-Lần đầu chụp, macOS hỏi quyền. Nếu lỡ bỏ qua: **System Settings → Privacy & Security → Screen & System Audio Recording →
-bật Keeper** (hoặc Cài đặt → tab Quyền), rồi mở lại app nếu macOS yêu cầu. Không có quyền: các phím ⌥⌘1…7 không chụp/quay được.
-
-Quay màn hình còn dùng **Micro** và **Camera** — macOS chỉ hỏi khi bạn bật mic (menu Âm thanh) hoặc camera (menu Camera) trên thanh chuẩn bị quay lần đầu.
-Bị từ chối thì nút tự tắt, có nút mở đúng trang System Settings (hoặc Cài đặt → tab Quyền).
+Sau khi bật quyền Ghi màn hình, macOS có thể yêu cầu mở lại app.
+"Mở cùng macOS" chỉ hoạt động khi Keeper nằm trong `/Applications`.
 
 ## Phím tắt
+
+Mọi phím toàn cục đổi được trong **Cài đặt → Phím tắt**.
 
 | Toàn cục | |
 |---|---|
 | ⇧⌘V | Mở/đóng panel lịch sử |
 | ⌃⇧⌘V | Bật/tắt Paste Stack |
-| ⌥⌘V | Paste mục kế tiếp trong Stack (dự phòng) |
-| ⌃⇧⌘C | Split Copy (không dùng ⌘⇧C để khỏi chiếm phím Inspect của Chrome/Brave) |
-| ⌥⌘1 | Chụp toàn màn hình (màn hình đang có con trỏ) |
+| ⌥⌘V | Dán mục kế tiếp trong Stack (dự phòng) |
+| ⌃⇧⌘C | Split Copy |
+| ⌥⌘1 | Chụp toàn màn hình (màn hình có con trỏ) |
 | ⌥⌘2 | Chụp vùng + vẽ tại chỗ |
-| ⌥⌘3 | Chụp cửa sổ (rê chuột, click) |
+| ⌥⌘3 | Chụp cửa sổ |
 | ⌥⌘4 | OCR: kéo vùng → copy chữ |
-| ⌥⌘5 | Chụp vùng nhanh: thả chuột là copy |
+| ⌥⌘5 | Chụp vùng nhanh (thả chuột là copy) |
 | ⌥⌘6 | Chụp cuộn trang |
-| ⌥⌘7 | Quay màn hình; bấm lại khi đang quay = dừng |
+| ⌥⌘7 | Quay màn hình; bấm lại khi đang quay để dừng |
 
-| Trong panel | |
+<details>
+<summary>Trong panel lịch sử</summary>
+
+| | |
 |---|---|
 | ↑ ↓ | Chọn |
 | ⇧↑ ⇧↓ / ⌘-click | Chọn nhiều |
+| ↩ / ⇧↩ | Dán / dán plain text |
+| ⌘1…9 | Dán mục thứ N |
 | ⌘M | Gộp các mục đã chọn |
-| ⌘⇧E | Sửa nội dung (⌘↩ lưu) |
-| ⌘N | Thêm mục ghim mới (gõ tay) |
-| ↩ / ⇧↩ | Paste / paste plain text |
-| ⌘1…9 | Paste mục thứ N |
 | ⌘K | Biến đổi văn bản |
 | ⌘P / ⌘E | Ghim / đặt tên + thư mục |
-| ⌘⌫ | Xoá mục (khi ô tìm trống; đang gõ thì là xoá chữ) |
+| ⌘N | Thêm mục ghim gõ tay |
+| ⌘⇧E | Sửa nội dung (⌘↩ lưu) |
+| ⌘⌫ | Xoá mục (khi ô tìm trống) |
 | ⌘← ⌘→ | Đổi tab lọc (khi ô tìm trống) |
-| Esc | Xoá ô tìm, bấm lần nữa để đóng |
+| Esc | Xoá ô tìm; bấm lần nữa để đóng |
 
-| Trong lớp phủ ⌥⌘2 | |
+</details>
+
+<details>
+<summary>Khi chụp vùng + vẽ (⌥⌘2)</summary>
+
+| | |
 |---|---|
-| ⌘C / ↩ | Copy ảnh (đã vẽ) và đóng |
-| ⌘S | Lưu PNG vào thư mục ảnh chụp |
+| ⌘C / ↩ | Copy ảnh (kèm nét vẽ) và đóng |
+| ⌘S | Lưu PNG |
 | ⌘P | In |
-| ⌘Z / ⇧⌘Z | Hoàn tác / làm lại nét vẽ |
-| Space + kéo | Di chuyển vùng chọn |
+| ⌘Z / ⇧⌘Z | Hoàn tác / làm lại |
+| Space + kéo | Dời vùng chọn |
 | Esc | Huỷ |
 
-Đổi phím toàn cục trong Cài đặt → Phím tắt.
+</details>
 
-## Dữ liệu
+## Dữ liệu & quyền riêng tư
 
-`~/Library/Application Support/ClipKeeper/` — `clips.sqlite` (SQLite + FTS5) và `Images/`.
-DB hỏng → tự đổi tên thành `clips.sqlite.corrupt-<timestamp>` và tạo mới.
+- Mọi thứ nằm trên máy; Keeper không kết nối mạng.
+- Bỏ qua nội dung được đánh dấu mật (1Password, Bitwarden, Keychain, Passwords…); chặn thêm app tuỳ ý; tạm dừng ghi
+  bất cứ lúc nào.
+- Giữ tối đa 1.000 mục chưa ghim; tuỳ chọn tự xoá mục cũ hơn 7/30/90 ngày. Text > 1 MB bị cắt, ảnh > 20 MB bỏ qua.
 
-Test UI với dữ liệu riêng (không đụng lịch sử thật) — chỉ có tác dụng ở bản debug, bản release luôn dùng thư mục thật:
+| Nội dung | Vị trí |
+|---|---|
+| Lịch sử (SQLite + FTS5) và ảnh | `~/Library/Application Support/ClipKeeper/` |
+| Ảnh chụp đã lưu | `~/Pictures/ClipKeeper/` (đổi được trong Cài đặt) |
+| Video đã lưu | `~/Movies/ClipKeeper/` (đổi được trong Cài đặt) |
 
-```bash
-CLIPKEEPER_DATA_DIR=/tmp/ck-test .build/debug/ClipKeeper --show-panel
-```
+Cơ sở dữ liệu hỏng thì Keeper tự đổi tên nó thành `clips.sqlite.corrupt-<thời điểm>` và tạo mới.
 
-## Checklist test tay
+## Cập nhật & gỡ cài đặt
 
-- [ ] ⇧⌘V mở panel trên Chrome, VS Code, Notes, Terminal; Esc đóng; click ra ngoài đóng.
-- [ ] Gõ "dia chi" tìm ra mục có "Địa chỉ"; gõ ký tự lạ (`"`, `*`, `(`) không lỗi.
-- [ ] ↩ paste đúng vào ô đang nhập; ⇧↩ paste text không định dạng vào Pages/Notes.
-- [ ] Chụp màn hình vào clipboard (⌃⇧⌘4) → mục Ảnh có thumbnail; ↩ dán ảnh vào Notes.
-- [ ] Copy file trong Finder → mục File; ↩ dán vào Finder/Mail.
-- [ ] ⌘K → "Bỏ dấu tiếng Việt" → dán ra chữ không dấu.
-- [ ] ⌘P ghim, ⌘E đặt tên "Địa chỉ nhà" + thư mục → tab Ghim nhóm đúng; tìm theo tên được.
-- [ ] ⌃⇧⌘V, copy A, B, C → ⌘V ×3 ra A, B, C; stack tự tắt; HUD biến mất.
-- [ ] Copy mật khẩu từ 1Password/Passwords → không xuất hiện trong lịch sử.
-- [ ] Cài đặt → đổi phím mở panel → phím mới hoạt động, phím cũ hết tác dụng.
-- [ ] Bôi đen 3 dòng trong Notes, ⌃⇧⌘C → toast "Đã tách 3 dòng"; bật Stack trước thì ⌘V ×3 ra từng dòng.
-- [ ] ⇧↓ chọn 3 mục, ⌘M → "Dấu phẩy" → dán ra "a, b, c".
-- [ ] ⌘⇧E sửa một mục, ⌘↩ lưu → nội dung mới, tìm được theo nội dung mới.
-- [ ] Rê chuột vào một dòng → hiện 📌, bấm → ghim/bỏ ghim mà không dán, panel không đóng.
-- [ ] ⌘N (hoặc nút "Thêm mục ghim" ở tab Ghim) → nhập tên/thư mục/nội dung, ⌘↩ lưu → nhảy sang tab Ghim, chọn sẵn mục mới.
-- [ ] Đang ở VS Code mở panel → tab "Visual Studio Code" chỉ có đồ copy từ VS Code.
-- [ ] Cài đặt → "Xoá mục cũ hơn 7 ngày" → hỏi xác nhận nếu có mục quá hạn.
-- [ ] ⌥⌘5 kéo vùng → ⌘V vào TextEdit ra đúng vùng, đúng độ nét (pixel gốc); click không kéo → không có gì xảy ra, Esc thoát.
-- [ ] ⌥⌘5 trên màn hình phụ (nếu có) → đúng vùng, nhãn kích thước hiện theo pixel.
-- [ ] ⌥⌘4 kéo vùng có chữ tiếng Việt → ⌘V ra chữ có dấu; vùng không có chữ → "Không tìm thấy chữ".
-- [ ] ⌥⌘6 trên một trang web dài, chọn vùng, cuộn từ từ → ↩ → ⌘V: ảnh liền mạch, không lặp header dính.
-- [ ] ⌥⌘6 cuộn quá nhanh → HUD nhắc "Cuộn chậm lại"; kẹt quá ~1 s → "Cuộn ngược lên một chút", cuộn lên lại thì ghép tiếp; Esc / "Huỷ" → không copy gì; HUD/viền không lọt vào ảnh; chữ trên HUD không bị cắt khi số px tăng / dòng nhắc hiện.
-- [ ] ⌥⌘6 trong Chrome có thanh cuộn overlay (hiện khi cuộn) và trên một danh sách có hover (con trỏ đứng yên trên danh sách) → vẫn ghép liền mạch, không báo "Cuộn chậm lại" liên tục.
-- [ ] ⌥⌘6 cuộn tới giới hạn 20.000 px → tự kết thúc, toast "Đã copy ảnh cuộn 20000 px"; app không đơ lâu (con trỏ không quay cầu vồng) khi ↩ / lúc copy.
-- [ ] ⌥⌘6 rồi ↩ ở bàn phím số (Enter) → kết thúc chụp, app bên dưới không nhận phím.
-- [ ] ⌥⌘6 trong app chat: ↩ chỉ kết thúc chụp, không gửi tin nhắn; Esc không dừng tải trang; Space/PgDn vẫn cuộn trang bên dưới; ↩ ngay sau khi bắt đầu vẫn ra ảnh.
-- [ ] Bấm ⌥⌘5 lần nữa khi lớp phủ đang mở → không mở chồng.
-- [ ] Đóng lớp phủ xong ⌘V dán được ngay vào app trước đó (focus không bị cướp).
-- [ ] ⌥⌘2 → kéo vùng → kéo mũi tên ngay (không cần chọn công cụ) → ↩ → ⌘V vào chat: có mũi tên, đúng độ nét.
-- [ ] ⌥⌘2: thử đủ 9 công cụ, đổi màu/độ dày, ⌘Z / ⇧⌘Z; đánh số 1-2-3; làm mờ che được chữ.
-- [ ] ⌥⌘2 công cụ Chữ: gõ tiếng Việt có dấu bằng Telex, ↩ xuống dòng, Esc/click ra ngoài chốt — chữ không nhảy chỗ khi chốt; ⌘C khi đang gõ chỉ copy chữ trong ô.
-- [ ] ⌥⌘2: giữ Space + kéo trong vùng → dời vùng (nét vẽ đứng yên); kéo tay nắm đổi kích thước; thanh công cụ bám theo; click nhầm ngoài vùng không mất vùng.
-- [ ] ⌥⌘2: ⌘S → file trong `~/Pictures/ClipKeeper`; ⌘P → hộp thoại in.
-- [ ] ⌥⌘2 → nút ghim → ảnh nổi đúng chỗ vùng chọn; kéo dời, cuộn phóng/thu, double-click hoặc Esc đóng; chuột phải Copy/Lưu/Đóng.
-- [ ] Mở lại ⌥⌘2 → nhớ công cụ/màu/độ dày lần trước.
-- [ ] ⌥⌘3 rê qua các cửa sổ → khung xanh + nhãn tên app đúng cửa sổ trên cùng dưới con trỏ (thử cả màn hình phụ).
-- [ ] ⌥⌘3 click Safari → ⌘V ra ảnh cửa sổ không bóng, không lẫn lớp phủ; click vào nền (chỗ không có cửa sổ) → ảnh cả màn hình đó; Esc huỷ.
-- [ ] Cài đặt → Chụp màn hình → bật watermark chữ "© Keeper" góc dưới phải (xem trước đổi theo) → ⌥⌘5 → ảnh có watermark; tắt → không có; ghép ảnh/ghim/OCR không có watermark.
-- [ ] Cài đặt → Chụp màn hình → "Chọn…" thư mục, "Mở" mở Finder; chọn logo PNG, "Xoá" bỏ logo.
-- [ ] ⌥⌘1 → toast "Đã copy ảnh màn hình", ⌘V ra đúng màn hình đang có con trỏ (thử con trỏ sát mép trên màn hình phụ).
-- [ ] Thu hồi quyền Ghi màn hình (Cài đặt hệ thống → Quyền riêng tư) → ⌥⌘5 → toast "Cần quyền Ghi màn hình" + nút "Mở cài đặt" mở đúng trang; không hiện lớp phủ đen.
-- [ ] Bấm ⌥⌘2 / ⌥⌘5 → lớp phủ hiện gần như tức thì (< ~300 ms), kể cả khi cắm 2 màn hình.
-- [ ] Chụp 2 ảnh, mở panel, ⇧↓ chọn cả hai, ⌘M → "Dọc" → ảnh ghép mới đầu lịch sử, ↩ dán ra ảnh ghép.
-- [ ] ⌥⌘2 trên màn hình phụ khác tỉ lệ (vd. màn ngoài 1× + Retina 2×) → ghim → ảnh nổi đúng chỗ, đúng kích thước; copy ra đúng độ nét.
-- [ ] Bật "Tạm dừng ghi clipboard" → ⌥⌘5 → ⌘V dán được ảnh nhưng lịch sử không có mục mới.
-- [ ] Menu thanh menu → "Chụp màn hình" → đủ 6 mục kèm phím tắt, mỗi mục chạy đúng kiểu chụp.
-- [ ] Watermark bật, ⌥⌘6 ảnh rất dài → watermark cỡ vừa phải (theo cạnh ngắn), không tràn mép; ⌘P in xong → focus quay lại app trước đó.
-- [ ] ⌥⌘7 → thanh chuẩn bị ở cạnh trên màn hình có chuột; kéo vùng → ↩ (hoặc "Quay") → đếm ngược 3-2-1 → viền + HUD; phát nhạc → ⌥⌘7 dừng → cửa sổ "Xem lại video" có tiếng; viền/HUD/đếm ngược không có trong video.
-- [ ] ⌥⌘7 chế độ "Cửa sổ" (click một cửa sổ) và "Toàn màn hình" (click một màn hình) → video đúng khung, đúng độ nét gốc; thử cả màn hình phụ.
-- [ ] Đang quay bấm ⏸ trên HUD, đổi nội dung màn hình, phát âm thanh, rồi ▶ → video liền mạch, không có đoạn lúc tạm dừng, hình sau khi tiếp tục là nội dung mới; HUD không bị cắt chữ.
-- [ ] Menu Âm thanh ▾ → chọn "Tiếng máy + Mic" lần đầu → macOS hỏi quyền; từ chối → về "Chỉ tiếng máy" + toast "Mở cài đặt". Cho phép → lưu MP4 → nghe được cả giọng lẫn tiếng máy, giọng khớp hình (file chỉ có 1 track âm thanh).
-- [ ] Menu Âm thanh ▾ → mục Micro liệt kê các mic đang cắm (AirPods, mic USB…); chọn một mic → bản quay dùng đúng mic đó. Rút mic đã chọn rồi mở lại ⌥⌘7 → về "Mặc định".
-- [ ] Menu Camera ▾ → chọn camera → khung tròn hiện ngay ở góc phải dưới màn hình lúc đang chọn vùng, ảnh lật gương, kéo đi được; đổi camera giữ nguyên vị trí khung.
-- [ ] Kéo khung camera vào trong vùng sẽ quay → khi quay giữ đúng chỗ đó; để ngoài vùng → tự về góc phải dưới vùng quay. Khung camera CÓ trong video. Huỷ (Esc) ở bước chuẩn bị → khung camera đóng.
-- [ ] Đang quay có camera → nút camera ▾ trên HUD: "Ẩn camera" → khung biến mất (đèn camera tắt), đoạn đó trong video không có camera; "Hiện camera" → có lại. Chọn camera khác → khung đổi hình ngay, video không mất khung camera.
-- [ ] Esc lúc chuẩn bị và lúc đếm ngược (kể cả khi đang click sang app khác) → huỷ, không để lại cửa sổ nào; ✕ Huỷ trên HUD khi đã quay > 5 s → hỏi xác nhận.
-- [ ] Rút màn hình phụ / chọn "Dừng chia sẻ" trên thanh menu macOS khi đang quay → vẫn mở cửa sổ xem lại với phần đã quay + toast "Quay bị dừng".
-- [ ] Cửa sổ xem lại: Space phát/dừng; S chia tại đầu phát; click đoạn → ⌫ xoá/khôi phục, menu Tốc độ 2× → thời lượng đổi đúng; kéo hai tay nắm vàng cắt đầu/đuôi (click không kéo không đổi gì); Crop → kéo tay nắm, nhãn "W × H"; ⌘Z / ⇧⌘Z.
-- [ ] Lưu MP4 / MOV / GIF → file trong `~/Movies/ClipKeeper` (hoặc thư mục đã chọn ở Cài đặt → Quay màn hình), toast "Đã lưu video" → "Mở thư mục" chọn sẵn file; GIF > 60 s → nút Lưu tắt kèm lời nhắc.
-- [ ] Đóng cửa sổ xem lại khi chưa lưu → "Bỏ video vừa quay?"; Bỏ → cửa sổ đóng, app không thoát; Huỷ → giữ cửa sổ.
-- [ ] macOS 14: ⌥⌘7 → toast "Quay màn hình cần macOS 15 trở lên".
-- [ ] Menu thanh trạng thái → Chụp màn hình → "Quay màn hình (⌥⌘7)" mở thanh chuẩn bị như phím tắt. macOS 14: Cài đặt không có tab "Quay màn hình", tab Quyền không có Micro/Camera.
-- [ ] Còn cửa sổ xem lại chưa lưu (hoặc đang quay / đang lưu dở) → "Thoát Keeper" → hỏi "Còn video chưa lưu"; Huỷ → app chạy tiếp; Thoát → app thoát, thư mục lưu không còn file ẩn `.ClipKeeper…`, `~/Library/Caches/ClipKeeper/Recordings` không còn bản thô.
-- [ ] Quay toàn màn hình 5K (hoặc vùng rộng > 4096 px) → lưu MP4 → video giữ nguyên độ phân giải (HEVC).
-- [ ] Để OhMyShot (hoặc app khác giữ ⌥⌘1…5) chạy → mở Keeper: phím nào hoạt động thì đúng một app phản hồi (không chụp đôi); Cài đặt → Phím tắt → "Khôi phục mặc định" báo "… đang bị app khác giữ" cho các phím trùng; đổi sang tổ hợp khác → hoạt động.
+**Cập nhật:** thoát Keeper (menu → Thoát Keeper), tải DMG mới, kéo đè vào Applications. Lịch sử giữ nguyên.
 
-## Cấu trúc
-
-```
-Sources/ClipKeeperCore/   logic thuần, có test: Capture (policy), Storage (GRDB/FTS5, ảnh),
-                          Paste (stack), Text (biến đổi, bỏ dấu), Hotkey (combo), Panel (view model)
-Sources/ClipKeeper/       AppKit/SwiftUI: App (menu bar, AppModel, prefs), Capture (watcher),
-                          Hotkey (Carbon), Paste (PasteService, Paste Stack), UI (panel, HUD, toast, settings)
-docs/superpowers/         spec + implementation plan
-```
-
-## Phát hành
+**Gỡ cài đặt:**
 
 ```bash
-./build.sh --release   # → dist/<App>-<version>.zip (+ .sha256) để đăng lên GitHub Releases
+osascript -e 'quit app id "com.laivanson.clipkeeper"'
+rm -rf /Applications/Keeper.app
+rm -rf ~/Library/Application\ Support/ClipKeeper ~/Library/Caches/ClipKeeper   # xoá cả lịch sử
+defaults delete com.laivanson.clipkeeper                                          # xoá cài đặt
+tccutil reset All com.laivanson.clipkeeper                                        # thu hồi các quyền đã cấp
 ```
 
-Phiên bản lấy từ `CFBundleShortVersionString` trong `Resources/Info.plist`. Giấy phép: [MIT](LICENSE).
+## Build từ mã nguồn
+
+Cần Xcode 16 trở lên (hoặc Command Line Tools có Swift 6).
+
+```bash
+git clone https://github.com/johnson298/clipkeeper.git
+cd clipkeeper
+./build.sh --install --open   # build, cài vào /Applications và mở
+```
+
+| Lệnh | |
+|---|---|
+| `./build.sh` | Build và đóng gói `./Keeper.app` |
+| `./build.sh --open` | … rồi mở từ thư mục dự án |
+| `./build.sh --install` | … rồi chép vào `/Applications` |
+| `./build.sh --release` | Build universal (arm64 + x86_64), tạo bộ cài `dist/Keeper-<ver>.dmg`, `.zip` và checksum |
+| `swift test` | Chạy unit test của `ClipKeeperCore` |
+
+Nếu máy có chứng chỉ **Apple Development**, app được ký bằng nó nên quyền đã cấp giữ nguyên qua các lần build;
+không có thì ký ad-hoc và có thể phải cấp lại quyền sau mỗi lần build.
+
+Chạy bản debug với dữ liệu riêng, không đụng lịch sử thật (bản release luôn dùng thư mục thật):
+
+```bash
+swift build
+CLIPKEEPER_DATA_DIR=/tmp/keeper-test .build/debug/ClipKeeper --show-panel
+```
+
+### Cấu trúc
+
+```
+Sources/ClipKeeperCore/   Logic thuần, có unit test: lưu trữ (GRDB/FTS5), chính sách ghi, Paste Stack,
+                          biến đổi văn bản, phím tắt, chú thích ảnh, dựng & xuất video
+Sources/ClipKeeper/       App AppKit/SwiftUI: thanh menu, theo dõi clipboard, dán, panel, chụp, quay, cài đặt
+Tests/                    Unit test (swift-testing + XCTest)
+Resources/Info.plist      Phiên bản, bundle ID, mô tả quyền
+Tools/make_icon.swift     Vẽ icon app lúc build
+docs/                     Thiết kế, kế hoạch triển khai, checklist test tay
+```
+
+### Phát hành
+
+1. Tăng `CFBundleShortVersionString` (và `CFBundleVersion`) trong `Resources/Info.plist`; ghi lại thay đổi trong
+   [CHANGELOG.md](CHANGELOG.md).
+2. Chạy `swift test` và [checklist test tay](docs/manual-testing.md).
+3. `./build.sh --release`, rồi đăng lên GitHub Releases:
+
+   ```bash
+   gh release create v<ver> dist/Keeper-<ver>.dmg dist/Keeper-<ver>.zip dist/Keeper-<ver>.*.sha256 \
+     --title "Keeper <ver>" --notes-file <ghi-chú>.md
+   ```
+
+## Đóng góp
+
+Báo lỗi hoặc đề xuất qua [Issues](../../issues) — ghi rõ phiên bản macOS, phiên bản Keeper (Finder → Applications → chọn Keeper →
+⌘I) và các bước tái hiện. Pull request: giữ logic mới trong `ClipKeeperCore` kèm test, chạy `swift test` trước khi gửi,
+commit theo dạng `feat: …` / `fix: …` / `docs: …`.
+
+## Giấy phép
+
+[MIT](LICENSE) © 2026 johnson298
