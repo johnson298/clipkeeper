@@ -29,6 +29,28 @@ for arg in "$@"; do
   esac
 done
 
+# Bản phát hành ký bằng Developer ID rồi gửi Apple notarize, để máy khác mở không bị Gatekeeper chặn.
+ENTITLEMENTS="Resources/Keeper.entitlements"
+NOTARY_PROFILE="${KEEPER_NOTARY_PROFILE:-keeper-notary}"
+DEVELOPER_ID=""
+if [[ "${RELEASE}" == true ]]; then
+  DEVELOPER_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application/ {print $2; exit}')"
+  if [[ -z "${DEVELOPER_ID}" ]]; then
+    echo "Cảnh báo: không có chứng chỉ Developer ID — bản phát hành sẽ bị macOS chặn ở lần mở đầu." >&2
+  elif ! xcrun notarytool history --keychain-profile "${NOTARY_PROFILE}" >/dev/null 2>&1; then
+    echo "Lỗi: chưa đăng nhập được notarytool bằng profile '${NOTARY_PROFILE}'. Tạo bằng:" >&2
+    echo "  xcrun notarytool store-credentials ${NOTARY_PROFILE} --apple-id <Apple ID> --team-id <Team ID>" >&2
+    exit 1
+  fi
+fi
+
+# Gửi file cho Apple kiểm tra và chờ kết quả. Nếu bị từ chối, bước staple sau đó sẽ báo lỗi và dừng.
+notarize() {
+  echo "==> Notarize $(basename "$1")…"
+  # caffeinate: máy ngủ trong lúc chờ sẽ khoá Keychain, làm hỏng bước ký tiếp theo.
+  caffeinate -i xcrun notarytool submit "$1" --keychain-profile "${NOTARY_PROFILE}" --wait
+}
+
 if [[ "${RELEASE}" == true ]]; then
   # Bản phát hành: binary universal để chạy cả Apple Silicon lẫn Intel (cần Xcode đầy đủ).
   echo "==> Biên dịch (${BUILD_CONFIG}, universal arm64 + x86_64)…"
@@ -84,7 +106,12 @@ echo -n "APPL????" > "${APP}/Contents/PkgInfo"
 
 # Ký bằng chứng chỉ "Apple Development" nếu có: giữ nguyên quyền Accessibility qua các lần build.
 IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ {print $2; exit}')"
-if [[ -n "${IDENTITY}" ]]; then
+if [[ -n "${DEVELOPER_ID}" ]]; then
+  echo "==> Ký bằng Developer ID (${DEVELOPER_ID:0:8}…)…"
+  # Hardened runtime là điều kiện để notarize; entitlements giữ quyền mic và camera khi bật nó.
+  codesign --force --options runtime --timestamp --entitlements "${ENTITLEMENTS}" --sign "${DEVELOPER_ID}" "${APP}"
+  codesign --verify --deep --strict "${APP}"
+elif [[ -n "${IDENTITY}" ]]; then
   echo "==> Ký bằng Apple Development (${IDENTITY:0:8}…)…"
   codesign --force --deep --sign "${IDENTITY}" "${APP}" >/dev/null 2>&1 || {
     echo "   (ký bằng chứng chỉ thất bại — chuyển sang ad-hoc)"
@@ -109,18 +136,36 @@ if [[ "${RELEASE}" == true ]]; then
   mkdir -p dist
   rm -f "${ZIP}" "${DMG}" "${ZIP}.sha256" "${DMG}.sha256"
 
+  STAGE="$(mktemp -d)"
+  trap 'rm -rf "${STAGE}"' EXIT
+
+  if [[ -n "${DEVELOPER_ID}" ]]; then
+    ditto -c -k --keepParent "${APP}" "${STAGE}/notarize.zip"
+    notarize "${STAGE}/notarize.zip"
+    # Gắn vé notarize vào app để máy không có mạng vẫn mở được.
+    xcrun stapler staple "${APP}"
+    rm -f "${STAGE}/notarize.zip"
+  fi
+
   echo "==> Đóng gói ${ZIP}…"
   # ditto giữ nguyên chữ ký, quyền và metadata của .app (zip thường làm hỏng chữ ký).
   ditto -c -k --keepParent "${APP}" "${ZIP}"
 
   echo "==> Tạo bộ cài ${DMG}…"
   # DMG kiểu kéo-thả: Keeper.app + lối tắt tới /Applications.
-  STAGE="$(mktemp -d)"
-  trap 'rm -rf "${STAGE}"' EXIT
   ditto "${APP}" "${STAGE}/${APP}"
   ln -s /Applications "${STAGE}/Applications"
   hdiutil create -quiet -volname "${APP_NAME} ${VERSION}" -srcfolder "${STAGE}" \
     -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "${DMG}"
+
+  if [[ -n "${DEVELOPER_ID}" ]]; then
+    codesign --force --timestamp --sign "${DEVELOPER_ID}" "${DMG}"
+    notarize "${DMG}"
+    xcrun stapler staple "${DMG}"
+    # Hỏi chính Gatekeeper: cả app lẫn DMG phải được chấp nhận thì mới coi là phát hành được.
+    spctl --assess --type execute --verbose "${APP}"
+    spctl --assess --type open --context context:primary-signature --verbose "${DMG}"
+  fi
 
   (cd dist && shasum -a 256 "$(basename "${ZIP}")" > "$(basename "${ZIP}").sha256" \
            && shasum -a 256 "$(basename "${DMG}")" > "$(basename "${DMG}").sha256" \

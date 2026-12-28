@@ -64,19 +64,8 @@ liệu đi đâu. Mở bằng một phím tắt, tìm lại mọi thứ đã cop
 2. Mở file DMG, kéo **Keeper** vào thư mục **Applications**.
 3. Mở Keeper từ Applications. Biểu tượng hiện trên thanh menu (app không có icon ở Dock).
 
-### Lần mở đầu tiên: "Apple không thể kiểm tra Keeper…"
-
-Keeper chưa được Apple notarize, nên macOS chặn lần mở đầu. Chọn **một** trong hai cách:
-
-- **Cách 1 — System Settings:** bấm *Done* ở hộp thoại cảnh báo → **System Settings → Privacy & Security** → kéo
-  xuống, bấm **Open Anyway** cạnh dòng nói về Keeper → nhập mật khẩu máy.
-- **Cách 2 — Terminal:**
-
-  ```bash
-  xattr -dr com.apple.quarantine /Applications/Keeper.app
-  ```
-
-Chỉ cần làm một lần; các lần sau Keeper mở bình thường.
+Lần mở đầu tiên, macOS hỏi có muốn mở app tải từ Internet không: bấm **Open**. Từ bản 1.1.1, Keeper được ký bằng
+Developer ID (TOPID TECHNOLOGY JOINT STOCK COMPANY) và đã được Apple notarize.
 
 <details>
 <summary>Kiểm tra file tải về (tuỳ chọn)</summary>
@@ -200,7 +189,7 @@ cd clipkeeper
 | `./build.sh` | Build và đóng gói `./Keeper.app` |
 | `./build.sh --open` | … rồi mở từ thư mục dự án |
 | `./build.sh --install` | … rồi chép vào `/Applications` |
-| `./build.sh --release` | Build universal (arm64 + x86_64), tạo bộ cài `dist/Keeper-<ver>.dmg`, `.zip` và checksum |
+| `./build.sh --release` | Build universal (arm64 + x86_64), ký Developer ID, notarize, tạo bộ cài `dist/Keeper-<ver>.dmg`, `.zip` và checksum |
 | `swift test` | Chạy unit test của `ClipKeeperCore` |
 
 Nếu máy có chứng chỉ **Apple Development**, app được ký bằng nó nên quyền đã cấp giữ nguyên qua các lần build;
@@ -220,7 +209,7 @@ Sources/ClipKeeperCore/   Logic thuần, có unit test: lưu trữ (GRDB/FTS5), 
                           biến đổi văn bản, phím tắt, chú thích ảnh, dựng & xuất video
 Sources/ClipKeeper/       App AppKit/SwiftUI: thanh menu, theo dõi clipboard, dán, panel, chụp, quay, cài đặt
 Tests/                    Unit test (swift-testing + XCTest)
-Resources/Info.plist      Phiên bản, bundle ID, mô tả quyền
+Resources/                Info.plist (phiên bản, bundle ID, mô tả quyền) và entitlements mic, camera
 Tools/make_icon.swift     Vẽ icon app lúc build
 docs/                     Thiết kế, kế hoạch triển khai, checklist test tay
 ```
@@ -230,7 +219,9 @@ docs/                     Thiết kế, kế hoạch triển khai, checklist tes
 1. Tăng `CFBundleShortVersionString` (và `CFBundleVersion`) trong `Resources/Info.plist`; ghi lại thay đổi trong
    [CHANGELOG.md](CHANGELOG.md).
 2. Chạy `swift test` và [checklist test tay](docs/manual-testing.md).
-3. `./build.sh --release`, rồi đăng lên GitHub Releases:
+3. Lần đầu trên một máy: cài chứng chỉ **Developer ID Application**, rồi lưu đăng nhập notarize bằng
+   `xcrun notarytool store-credentials keeper-notary --apple-id <Apple ID> --team-id <Team ID>`.
+4. `./build.sh --release`, rồi đăng lên GitHub Releases:
 
    ```bash
    gh release create v<ver> dist/Keeper-<ver>.dmg dist/Keeper-<ver>.zip dist/Keeper-<ver>.*.sha256 \

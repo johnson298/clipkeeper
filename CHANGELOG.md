@@ -3,6 +3,18 @@
 Các thay đổi đáng chú ý của Keeper. Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/),
 phiên bản theo [Semantic Versioning](https://semver.org/lang/vi/).
 
+## [1.1.1] — 2026-12-28
+
+### Sửa
+
+- Bản tải về được ký bằng Developer ID và Apple notarize, nên macOS không còn chặn với cảnh báo
+  "Apple could not verify…" ở lần mở đầu.
+
+### Lưu ý khi cập nhật
+
+- Chữ ký app thay đổi, nên có thể phải cấp lại các quyền (Accessibility, quay màn hình, mic, camera) một lần.
+  Lịch sử và cài đặt giữ nguyên.
+
 ## [1.1.0] — 2026-12-03
 
 ### Thêm
@@ -34,5 +46,6 @@ phiên bản theo [Semantic Versioning](https://semver.org/lang/vi/).
 Bản đầu tiên: lịch sử clipboard có tìm kiếm không dấu, paste thẳng, ghim & thư mục, biến đổi văn bản,
 Paste Stack, Split Copy, gộp mục, sửa nội dung, tab "App này", bỏ qua nội dung mật.
 
+[1.1.1]: https://github.com/johnson298/clipkeeper/releases/tag/v1.1.1
 [1.1.0]: https://github.com/johnson298/clipkeeper/releases/tag/v1.1.0
 [1.0.0]: https://github.com/johnson298/clipkeeper/releases/tag/v1.0.0
